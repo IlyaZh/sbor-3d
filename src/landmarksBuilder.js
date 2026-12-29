@@ -1,0 +1,3023 @@
+import * as THREE from 'three';
+
+function hashSeed(a, b = 0) {
+  const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function signedAreaXZ(pts) {
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return area * 0.5;
+}
+
+function pointInRing(x, z, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const zi = ring[i][1];
+    const xj = ring[j][0];
+    const zj = ring[j][1];
+    const intersect =
+      (zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function boxFitsStrictlyInRing(cx, cz, pad, ring) {
+  return (
+    pointInRing(cx, cz, ring) &&
+    pointInRing(cx - pad, cz - pad, ring) &&
+    pointInRing(cx + pad, cz - pad, ring) &&
+    pointInRing(cx + pad, cz + pad, ring) &&
+    pointInRing(cx - pad, cz + pad, ring)
+  );
+}
+
+function centroidAndRadius(pts) {
+  let cx = 0;
+  let cz = 0;
+  for (const p of pts) {
+    cx += p[0];
+    cz += p[1];
+  }
+  cx /= pts.length;
+  cz /= pts.length;
+  let maxR = 0;
+  for (const p of pts) {
+    const d = Math.hypot(p[0] - cx, p[1] - cz);
+    if (d > maxR) maxR = d;
+  }
+  return { cx, cz, radius: maxR };
+}
+
+function createOnionDome(radius, height, goldMat) {
+  const group = new THREE.Group();
+  const pts = [
+    new THREE.Vector2(0.01, 0),
+    new THREE.Vector2(radius * 0.85, height * 0.12),
+    new THREE.Vector2(radius * 1.06, height * 0.35),
+    new THREE.Vector2(radius * 0.92, height * 0.57),
+    new THREE.Vector2(radius * 0.44, height * 0.78),
+    new THREE.Vector2(radius * 0.12, height * 0.94),
+    new THREE.Vector2(0.01, height),
+  ];
+  const dome = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), goldMat);
+  dome.castShadow = true;
+  group.add(dome);
+
+  const crossH = Math.max(1.8, radius * 0.95);
+  const vBar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, crossH, 6), goldMat);
+  vBar.position.y = height + crossH * 0.48;
+  group.add(vBar);
+
+  const hBar = new THREE.Mesh(new THREE.BoxGeometry(crossH * 0.55, 0.14, 0.14), goldMat);
+  hBar.position.y = height + crossH * 0.62;
+  group.add(hBar);
+
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(crossH * 0.28, 0.11, 0.11), goldMat);
+  topBar.position.y = height + crossH * 0.82;
+  group.add(topBar);
+
+  return group;
+}
+
+function createCustomBuildingMesh(
+  points,
+  baseY,
+  foundationY,
+  height,
+  wallMat,
+  roofMat,
+  { tileW = 12, tileH = 12, pitched = false, roofHeight = 3.5 } = {},
+) {
+  const outer = signedAreaXZ(points) >= 0 ? points : [...points].reverse();
+  const topY = baseY + height;
+  const { cx, cz } = centroidAndRadius(outer);
+
+  const wallPos = [];
+  const wallNorm = [];
+  const wallUv = [];
+  let uDist = 0;
+
+  for (let i = 0; i < outer.length; i++) {
+    const a = outer[i];
+    const c = outer[(i + 1) % outer.length];
+    const dx = c[0] - a[0];
+    const dz = c[1] - a[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 0.15) continue;
+
+    const nx = dz / len;
+    const nz = -dx / len;
+    const u0 = uDist / tileW;
+    const u1 = (uDist + len) / tileW;
+    const v0 = (foundationY - baseY) / tileH;
+    const v1 = height / tileH;
+    uDist += len;
+
+    wallPos.push(
+      a[0], foundationY, a[1], c[0], topY, c[1], c[0], foundationY, c[1],
+      a[0], foundationY, a[1], a[0], topY, a[1], c[0], topY, c[1],
+    );
+    for (let k = 0; k < 6; k++) wallNorm.push(nx, 0, nz);
+    wallUv.push(u0, v0, u1, v1, u1, v0, u0, v0, u0, v1, u1, v1);
+  }
+
+  const group = new THREE.Group();
+  const wGeom = new THREE.BufferGeometry();
+  wGeom.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
+  wGeom.setAttribute('normal', new THREE.Float32BufferAttribute(wallNorm, 3));
+  wGeom.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
+  const wMesh = new THREE.Mesh(wGeom, wallMat);
+  wMesh.castShadow = true;
+  wMesh.receiveShadow = true;
+  group.add(wMesh);
+
+  const roofPos = [];
+  const roofNorm = [];
+  const roofUv = [];
+
+  if (pitched) {
+    const apex = [cx, topY + roofHeight, cz];
+    for (let i = 0; i < outer.length; i++) {
+      const pA = [outer[i][0], topY, outer[i][1]];
+      const pB = [outer[(i + 1) % outer.length][0], topY, outer[(i + 1) % outer.length][1]];
+      const ux = pB[0] - pA[0];
+      const uy = pB[1] - pA[1];
+      const uz = pB[2] - pA[2];
+      const vx = apex[0] - pA[0];
+      const vy = apex[1] - pA[1];
+      const vz = apex[2] - pA[2];
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      nx /= nLen;
+      ny /= nLen;
+      nz /= nLen;
+      if (ny < 0) {
+        roofPos.push(...pA, ...apex, ...pB);
+        for (let k = 0; k < 3; k++) roofNorm.push(-nx, -ny, -nz);
+      } else {
+        roofPos.push(...pA, ...pB, ...apex);
+        for (let k = 0; k < 3; k++) roofNorm.push(nx, ny, nz);
+      }
+      roofUv.push(0, 0, 1, 0, 0.5, 1);
+    }
+  } else {
+    const contourVec = outer.map((p) => new THREE.Vector2(p[0], -p[1]));
+    const faces = THREE.ShapeUtils.triangulateShape(contourVec, []);
+    for (const [ia, ib, ic] of faces) {
+      const pa = outer[ia];
+      const pb = outer[ib];
+      const pc = outer[ic];
+      const crossY = (pb[1] - pa[1]) * (pc[0] - pa[0]) - (pb[0] - pa[0]) * (pc[1] - pa[1]);
+      const vA = [pa[0], topY, pa[1]];
+      const vB = [pb[0], topY, pb[1]];
+      const vC = [pc[0], topY, pc[1]];
+      if (crossY >= 0) roofPos.push(...vA, ...vB, ...vC);
+      else roofPos.push(...vA, ...vC, ...vB);
+      for (let k = 0; k < 3; k++) roofNorm.push(0, 1, 0);
+      roofUv.push(pa[0] / 10, pa[1] / 10, pb[0] / 10, pb[1] / 10, pc[0] / 10, pc[1] / 10);
+    }
+  }
+
+  if (roofPos.length > 0) {
+    const rGeom = new THREE.BufferGeometry();
+    rGeom.setAttribute('position', new THREE.Float32BufferAttribute(roofPos, 3));
+    rGeom.setAttribute('normal', new THREE.Float32BufferAttribute(roofNorm, 3));
+    rGeom.setAttribute('uv', new THREE.Float32BufferAttribute(roofUv, 2));
+    const rMesh = new THREE.Mesh(rGeom, roofMat);
+    rMesh.castShadow = true;
+    rMesh.receiveShadow = true;
+    group.add(rMesh);
+  }
+
+  return group;
+}
+
+/**
+ * Photo-accurate 144-85 series Sosnovy Bor facade texture (matching Photos 1, 2, 3 of пр. Героев 29!):
+ * - Pale sand-beige silicate brick (#c5bbb0)
+ * - Flush horizontal glazed loggia strips with white window frames & pale concrete sills
+ * - Subtle vertical red-terracotta brick accent bands (#9c452e) like in Photo 2 & 3!
+ */
+function createGeroevSilicateBrickMaterial() {
+  const size = 512;
+  const day = document.createElement('canvas');
+  day.width = size;
+  day.height = size;
+  const dCtx = day.getContext('2d');
+
+  const night = document.createElement('canvas');
+  night.width = size;
+  night.height = size;
+  const nCtx = night.getContext('2d');
+
+  // Pale sand-beige silicate brick base (exact tone from Photos 1, 2, 3)
+  dCtx.fillStyle = '#c4bab0';
+  dCtx.fillRect(0, 0, size, size);
+  nCtx.fillStyle = '#000000';
+  nCtx.fillRect(0, 0, size, size);
+
+  // Fine silicate brick masonry courses
+  for (let y = 0; y < size; y += 6) {
+    const shade = (hashSeed(y, 4) - 0.5) * 12;
+    dCtx.fillStyle = `rgb(${194 + shade}, ${184 + shade}, ${173 + shade})`;
+    dCtx.fillRect(0, y, size, 4.5);
+    dCtx.fillStyle = 'rgba(95, 88, 80, 0.14)';
+    dCtx.fillRect(0, y + 4.5, size, 1.5);
+  }
+
+  // Narrow vertical red-terracotta brick accent stripe (visible on courtyard & Космонавтов facades!)
+  dCtx.fillStyle = '#9e4730';
+  dCtx.fillRect(14, 0, 26, size);
+  for (let y = 0; y < size; y += 6) {
+    dCtx.fillStyle = 'rgba(70, 25, 15, 0.18)';
+    dCtx.fillRect(14, y + 4.5, 26, 1.5);
+  }
+
+  const floors = 4;
+  const ch = size / floors;
+
+  for (let r = 0; r < floors; r++) {
+    // 1. Standard 2-pane apartment window bay (left-center)
+    const lit1 = hashSeed(r * 17 + 3, 11) > 0.48;
+    const w1x = 58;
+    const w1y = r * ch + 26;
+    const w1w = 88;
+    const w1h = ch - 52;
+    dCtx.fillStyle = '#536270';
+    dCtx.fillRect(w1x, w1y, w1w, w1h);
+    dCtx.strokeStyle = '#ecebe6';
+    dCtx.lineWidth = 4;
+    dCtx.strokeRect(w1x, w1y, w1w, w1h);
+    dCtx.fillStyle = '#ecebe6';
+    dCtx.fillRect(w1x + w1w * 0.58, w1y, 4, w1h);
+    if (lit1) {
+      nCtx.fillStyle = '#ffe09e';
+      nCtx.fillRect(w1x + 4, w1y + 4, w1w - 8, w1h - 8);
+    }
+
+    // 2. Second standard window bay (middle)
+    const lit2 = hashSeed(r * 23 + 7, 19) > 0.5;
+    const w2x = 172;
+    const w2y = r * ch + 26;
+    const w2w = 88;
+    const w2h = ch - 52;
+    dCtx.fillStyle = '#4c5b69';
+    dCtx.fillRect(w2x, w2y, w2w, w2h);
+    dCtx.strokeStyle = '#ecebe6';
+    dCtx.lineWidth = 4;
+    dCtx.strokeRect(w2x, w2y, w2w, w2h);
+    dCtx.fillStyle = '#ecebe6';
+    dCtx.fillRect(w2x + w2w * 0.42, w2y, 4, w2h);
+    if (lit2) {
+      nCtx.fillStyle = '#ffd178';
+      nCtx.fillRect(w2x + 4, w2y + 4, w2w - 8, w2h - 8);
+    }
+
+    // 3. Flush wide horizontal glazed loggia bay (right half — exact look from Photos 1 & 3!)
+    const lx = 286;
+    const ly = r * ch + 14;
+    const lw = 210;
+    const lh = ch - 22;
+
+    // Concrete lower loggia panel (flush with wall, light gray-beige concrete)
+    dCtx.fillStyle = '#a8a39b';
+    dCtx.fillRect(lx, ly + lh * 0.55, lw, lh * 0.45);
+    dCtx.fillStyle = 'rgba(0,0,0,0.12)';
+    dCtx.fillRect(lx, ly + lh * 0.55, lw, 4);
+
+    // Upper glazed loggia ribbon (varied white PVC frames / dark open bays like real Russian apartments!)
+    const isGlazed = hashSeed(r * 31 + 2, 7) > 0.2;
+    if (isGlazed) {
+      dCtx.fillStyle = '#5b7287';
+      dCtx.fillRect(lx, ly, lw, lh * 0.55);
+      dCtx.strokeStyle = '#f0efe9';
+      dCtx.lineWidth = 4;
+      dCtx.strokeRect(lx + 2, ly + 2, lw - 4, lh * 0.52);
+      for (let m = 1; m <= 3; m++) {
+        dCtx.beginPath();
+        dCtx.moveTo(lx + (lw * m) / 4, ly);
+        dCtx.lineTo(lx + (lw * m) / 4, ly + lh * 0.55);
+        dCtx.stroke();
+      }
+      if (hashSeed(r * 13, 29) > 0.48) {
+        nCtx.fillStyle = '#ffd988';
+        nCtx.fillRect(lx + 5, ly + 5, lw - 10, lh * 0.46);
+      }
+    } else {
+      // Deep shadowed unglazed loggia recess
+      dCtx.fillStyle = '#2d3136';
+      dCtx.fillRect(lx, ly, lw, lh * 0.55);
+    }
+  }
+
+  const map = new THREE.CanvasTexture(day);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const emissiveMap = new THREE.CanvasTexture(night);
+  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map,
+    emissive: new THREE.Color(0xffcf77),
+    emissiveMap,
+    emissiveIntensity: 0.0,
+    roughness: 0.87,
+    metalness: 0.02,
+  });
+}
+
+/**
+ * Photo-accurate 3D architectural details for пр. Героев, 29, 29А, and 31 (from Photos 1, 2, 3!):
+ * - Signature PROJECTING RED-TERRACOTTA BRICK STAIRWELL TOWERS rising +2.8m above the roofline!
+ *   Each tower has two solid red-brick side pillars framing deep shadowed open concrete balconies on every floor,
+ *   plus a gray concrete entrance vestibule & canopy at ground level.
+ * - Clean rooftop parapet rim (no random protruding balcony boxes, zero floating courtyard cubes!).
+ */
+function addGeroevStairwellTowers(group, points, baseY, height, materials) {
+  const outer = signedAreaXZ(points) >= 0 ? points : [...points].reverse();
+  const topY = baseY + height;
+  const floors = Math.max(1, Math.round(height / 3.0));
+  const { redBrickMat, paleBrickMat, concreteMat, darkRecessMat, lampGlowMat } = materials;
+
+  for (let i = 0; i < outer.length; i++) {
+    const a = outer[i];
+    const c = outer[(i + 1) % outer.length];
+    const dx = c[0] - a[0];
+    const dz = c[1] - a[1];
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 5) continue;
+
+    const nx = dz / segLen;
+    const nz = -dx / segLen;
+    const angle = -Math.atan2(dz, dx);
+    const mx = (a[0] + c[0]) * 0.5;
+    const mz = (a[1] + c[1]) * 0.5;
+
+    // Subtle roofline silicate-brick parapet coping
+    const parapet = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.2, 0.75, 0.45), paleBrickMat);
+    parapet.position.set(mx - nx * 0.12, topY + 0.35, mz - nz * 0.12);
+    parapet.rotation.y = angle;
+    group.add(parapet);
+
+    // On long walls (>= 26 m), place signature projecting RED-BRICK STAIRWELL TOWERS (exact feature of Photos 1 & 2!)
+    if (segLen >= 26 && height >= 20) {
+      const numTowers = segLen >= 68 ? 2 : 1;
+      for (let tIdx = 0; tIdx < numTowers; tIdx++) {
+        const frac = numTowers === 2 ? (tIdx === 0 ? 0.3 : 0.7) : 0.5;
+        const tx = a[0] + dx * frac;
+        const tz = a[1] + dz * frac;
+
+        const towerH = height + 2.8; // rises noticeably above the main roof just like Photos 1 & 2!
+        const towerW = 6.2;
+        const towerProj = 2.4;
+
+        const stGroup = new THREE.Group();
+        stGroup.position.set(tx + nx * (towerProj * 0.5 - 0.15), baseY, tz + nz * (towerProj * 0.5 - 0.15));
+        stGroup.rotation.y = angle;
+
+        // Deep dark shadowed interior stairwell recess (set slightly inward from outward -Z face)
+        const recess = new THREE.Mesh(
+          new THREE.BoxGeometry(towerW - 1.6, towerH - 1.2, towerProj - 0.55),
+          darkRecessMat,
+        );
+        recess.position.set(0, (towerH - 1.2) * 0.5, 0.28);
+        stGroup.add(recess);
+
+        // Two iconic vertical RED-TERRACOTTA BRICK flanking pillars (Photo 1 & 2!)
+        for (const side of [-1, 1]) {
+          const pillar = new THREE.Mesh(
+            new THREE.BoxGeometry(1.15, towerH, towerProj),
+            redBrickMat,
+          );
+          pillar.position.set(side * (towerW * 0.5 - 0.58), towerH * 0.5, 0);
+          pillar.castShadow = true;
+          pillar.receiveShadow = true;
+          stGroup.add(pillar);
+        }
+
+        // Top red/pale brick crown beam above top open stairwell loggia
+        const crown = new THREE.Mesh(
+          new THREE.BoxGeometry(towerW, 2.2, towerProj),
+          paleBrickMat,
+        );
+        crown.position.set(0, towerH - 1.1, 0);
+        crown.castShadow = true;
+        stGroup.add(crown);
+
+        // Horizontal pale-brick/concrete stairwell balcony railings on the outward (-Z) face on every floor (2..9)
+        for (let fl = 1; fl <= floors; fl++) {
+          const by = fl * 3.0;
+          const rail = new THREE.Mesh(
+            new THREE.BoxGeometry(towerW - 2.1, 1.15, 0.35),
+            paleBrickMat,
+          );
+          rail.position.set(0, by + 0.58, -(towerProj * 0.5 - 0.18));
+          rail.castShadow = true;
+          stGroup.add(rail);
+        }
+
+        // Ground-floor concrete entrance vestibule + flat porch canopy on outward (-Z) face (Photo 1!)
+        const porch = new THREE.Mesh(
+          new THREE.BoxGeometry(towerW - 1.6, 3.1, towerProj + 0.25),
+          concreteMat,
+        );
+        porch.position.set(0, 1.55, -0.12);
+        stGroup.add(porch);
+
+        const canopy = new THREE.Mesh(
+          new THREE.BoxGeometry(towerW - 1.2, 0.42, towerProj + 0.85),
+          concreteMat,
+        );
+        canopy.position.set(0, 3.22, -0.35);
+        canopy.castShadow = true;
+        stGroup.add(canopy);
+
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6), lampGlowMat);
+        lamp.position.set(0, 2.85, -(towerProj * 0.5 + 0.35));
+        stGroup.add(lamp);
+
+        group.add(stGroup);
+      }
+    }
+  }
+
+  // Strictly inside-roof elevator penthouses (verified all 4 corners strictly inside roof polygon!)
+  if (height >= 20) {
+    let placed = 0;
+    for (let i = 0; i < outer.length && placed < 3; i++) {
+      const a = outer[i];
+      const c = outer[(i + 1) % outer.length];
+      const dx = c[0] - a[0];
+      const dz = c[1] - a[1];
+      const segLen = Math.hypot(dx, dz);
+      if (segLen < 24) continue;
+      const inX = -dz / segLen;
+      const inZ = dx / segLen;
+      const candX = (a[0] + c[0]) * 0.5 + inX * 5.2;
+      const candZ = (a[1] + c[1]) * 0.5 + inZ * 5.2;
+      if (boxFitsStrictlyInRing(candX, candZ, 2.8, outer)) {
+        const ph = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.1, 3.4), paleBrickMat);
+        ph.position.set(candX, topY + 1.05, candZ);
+        ph.rotation.y = -Math.atan2(dz, dx);
+        ph.castShadow = true;
+        group.add(ph);
+        placed += 1;
+      }
+    }
+  }
+}
+
+/**
+ * Mottled natural cobblestone / boulder stone masonry texture (exact match to Photo 5 — Ворота Андерсенграда!).
+ */
+function createCobblestoneTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Light mortar grout base
+  ctx.fillStyle = '#9e978b';
+  ctx.fillRect(0, 0, size, size);
+
+  const stonePalette = [
+    '#bfb8aa', '#cbc4b6', '#a8a092', '#d4ccbe', '#948d81', '#b6aa98', '#c5bca9',
+  ];
+
+  // Organic irregular boulder/rubble courses
+  for (let row = 0; row < 12; row++) {
+    const y = (row / 12) * size;
+    const h = size / 12 - 2.5;
+    let x = (row % 2) * -14;
+    while (x < size) {
+      const w = 18 + hashSeed(x + row * 17, row * 31) * 24;
+      const col = stonePalette[Math.floor(hashSeed(x * 3.1, row * 7.7) * stonePalette.length)];
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(x + 1.5, y + 1.5, w - 3, h, 4);
+      ctx.fill();
+      x += w;
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Warm pinkish-tan granite/brick block retaining wall texture (for Kupina Cathedral terrace in Photo 4!).
+ */
+function createGraniteBlockTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#6c5a52';
+  ctx.fillRect(0, 0, size, size);
+
+  const cols = ['#8c746a', '#9c8378', '#7d685f', '#a68d80', '#846f66'];
+  const rows = 8;
+  const rh = size / rows;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * 22;
+    for (let x = -32; x < size + 32; x += 48) {
+      ctx.fillStyle = cols[Math.floor(hashSeed(x + off, r * 13) * cols.length)];
+      ctx.fillRect(x + off + 1.5, r * rh + 1.5, 45, rh - 3);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createModernCommercialMaterial(accentHex = '#c9a679', bodyHex = '#3b434d') {
+  const size = 512;
+  const day = document.createElement('canvas');
+  day.width = size;
+  day.height = size;
+  const dCtx = day.getContext('2d');
+
+  const night = document.createElement('canvas');
+  night.width = size;
+  night.height = size;
+  const nCtx = night.getContext('2d');
+
+  dCtx.fillStyle = bodyHex;
+  dCtx.fillRect(0, 0, size, size);
+  nCtx.fillStyle = '#000000';
+  nCtx.fillRect(0, 0, size, size);
+
+  const floors = 3;
+  const ch = size / floors;
+  for (let r = 0; r < floors; r++) {
+    dCtx.fillStyle = r === 0 ? accentHex : '#4c5765';
+    dCtx.fillRect(0, r * ch, size, 26);
+
+    const gy = r * ch + 30;
+    const gh = ch - 36;
+    const grad = dCtx.createLinearGradient(0, gy, 0, gy + gh);
+    grad.addColorStop(0, '#4f7391');
+    grad.addColorStop(0.5, '#729bb8');
+    grad.addColorStop(1, '#395268');
+    dCtx.fillStyle = grad;
+    dCtx.fillRect(10, gy, size - 20, gh);
+
+    dCtx.fillStyle = '#2d343d';
+    for (let x = 10; x <= size - 10; x += 62) {
+      dCtx.fillRect(x, gy, 5, gh);
+    }
+
+    nCtx.fillStyle = r === 2 ? '#ffe5b0' : '#ffd58a';
+    nCtx.fillRect(16, gy + 4, size - 32, gh - 8);
+    nCtx.fillStyle = '#000000';
+    for (let x = 10; x <= size - 10; x += 62) {
+      nCtx.fillRect(x, gy, 5, gh);
+    }
+  }
+
+  const map = new THREE.CanvasTexture(day);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const emissiveMap = new THREE.CanvasTexture(night);
+  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map,
+    emissive: new THREE.Color(0xffd68c),
+    emissiveMap,
+    emissiveIntensity: 0.0,
+    roughness: 0.35,
+    metalness: 0.25,
+  });
+}
+
+function createCivicModernistMaterial(stoneHex = '#ebe7de') {
+  const size = 512;
+  const day = document.createElement('canvas');
+  day.width = size;
+  day.height = size;
+  const dCtx = day.getContext('2d');
+
+  const night = document.createElement('canvas');
+  night.width = size;
+  night.height = size;
+  const nCtx = night.getContext('2d');
+
+  dCtx.fillStyle = stoneHex;
+  dCtx.fillRect(0, 0, size, size);
+  nCtx.fillStyle = '#000000';
+  nCtx.fillRect(0, 0, size, size);
+
+  const floors = 3;
+  const ch = size / floors;
+  for (let r = 0; r < floors; r++) {
+    const wy = r * ch + 28;
+    const wh = ch - 52;
+    dCtx.fillStyle = '#4c6277';
+    dCtx.fillRect(0, wy, size, wh);
+    dCtx.fillStyle = stoneHex;
+    for (let x = 0; x < size; x += 48) {
+      dCtx.fillRect(x, r * ch, 14, ch);
+    }
+
+    if (r >= 1) {
+      nCtx.fillStyle = '#ffe1a1';
+      nCtx.fillRect(0, wy + 4, size, wh - 8);
+      nCtx.fillStyle = '#000000';
+      for (let x = 0; x < size; x += 48) {
+        nCtx.fillRect(x, r * ch, 16, ch);
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(day);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  const emissiveMap = new THREE.CanvasTexture(night);
+  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color(0xffd68a),
+    emissiveMap,
+    emissiveIntensity: 0.0,
+    roughness: 0.72,
+    metalness: 0.06,
+  });
+}
+
+function createRedTileRoofMaterial() {
+  const roofCanvas = document.createElement('canvas');
+  roofCanvas.width = 128;
+  roofCanvas.height = 128;
+  const rCtx = roofCanvas.getContext('2d');
+  rCtx.fillStyle = '#c84b36';
+  rCtx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 8) {
+    rCtx.fillStyle = y % 16 === 0 ? '#b23d29' : '#d65942';
+    rCtx.fillRect(0, y, 128, 5.5);
+  }
+  for (let x = 0; x < 128; x += 12) {
+    rCtx.fillStyle = 'rgba(80, 20, 10, 0.14)';
+    rCtx.fillRect(x, 0, 2, 128);
+  }
+  const roofMap = new THREE.CanvasTexture(roofCanvas);
+  roofMap.wrapS = roofMap.wrapT = THREE.RepeatWrapping;
+  roofMap.repeat.set(3, 2);
+  roofMap.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: roofMap, roughness: 0.74 });
+}
+
+/**
+ * Photo-accurate 2025 RZD Kalishche railway station facade (from user's photo!):
+ * - Pale cool-gray plaster (#c9cdd1) with darker gray plinth (#989ea5)
+ * - Signature bright RZD-red horizontal stripe (#cf3030) separating plinth and upper wall
+ * - Classical pilasters with capitals framing tall semicircular arched white-framed windows
+ * - Dark-gray RZD station plaque ("КАЛИЩЕ") with red underline bar
+ */
+function createKalishcheStationMaterial() {
+  const w = 512;
+  const h = 256;
+  const day = document.createElement('canvas');
+  day.width = w;
+  day.height = h;
+  const ctx = day.getContext('2d');
+
+  const night = document.createElement('canvas');
+  night.width = w;
+  night.height = h;
+  const nCtx = night.getContext('2d');
+  nCtx.fillStyle = '#000000';
+  nCtx.fillRect(0, 0, w, h);
+
+  // Pale cool-gray plaster upper wall
+  ctx.fillStyle = '#cbd0d5';
+  ctx.fillRect(0, 0, w, h);
+
+  // Stepped classical upper frieze & cornice
+  ctx.fillStyle = '#dde1e5';
+  ctx.fillRect(0, 0, w, 28);
+  ctx.fillStyle = '#aeb4bb';
+  ctx.fillRect(0, 28, w, 6);
+  ctx.fillRect(0, 44, w, 4);
+
+  // Darker gray lower plinth
+  ctx.fillStyle = '#969ca3';
+  ctx.fillRect(0, h - 58, w, 58);
+
+  // Crisp bright RZD red stripe right above the plinth (signature detail in user's photo!)
+  ctx.fillStyle = '#cf2e2e';
+  ctx.fillRect(0, h - 64, w, 7);
+
+  // Classical pilasters & tall semicircular arched white-framed windows (4 bays per tile)
+  const bays = 4;
+  const step = w / bays;
+  for (let i = 0; i < bays; i++) {
+    const px = i * step;
+    // Pilaster column + stepped capital
+    ctx.fillStyle = '#d8dce0';
+    ctx.fillRect(px + 2, 48, 16, h - 112);
+    ctx.fillStyle = '#e4e7ea';
+    ctx.fillRect(px, 48, 22, 14);
+
+    // Tall semicircular arched window
+    const cx = px + step * 0.54;
+    const wy = 98;
+    const rw = 26;
+    const wh = 104;
+
+    // Arched plaster reveal
+    ctx.fillStyle = '#a4aab1';
+    ctx.beginPath();
+    ctx.arc(cx, wy, rw + 4, Math.PI, 0);
+    ctx.lineTo(cx + rw + 4, wy + wh);
+    ctx.lineTo(cx - rw - 4, wy + wh);
+    ctx.closePath();
+    ctx.fill();
+
+    // Dark tinted glass inside arch
+    ctx.fillStyle = '#3d4c59';
+    ctx.beginPath();
+    ctx.arc(cx, wy, rw, Math.PI, 0);
+    ctx.lineTo(cx + rw, wy + wh);
+    ctx.lineTo(cx - rw, wy + wh);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp white PVC window frames & horizontal transom
+    ctx.strokeStyle = '#f2f4f6';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, wy, rw - 1, Math.PI, 0);
+    ctx.lineTo(cx + rw - 1, wy + wh - 1);
+    ctx.lineTo(cx - rw + 1, wy + wh - 1);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(cx - rw, wy + 8);
+    ctx.lineTo(cx + rw, wy + 8);
+    ctx.moveTo(cx, wy + 8);
+    ctx.lineTo(cx, wy + wh);
+    ctx.stroke();
+
+    // Warm night window glow
+    nCtx.fillStyle = '#ffd988';
+    nCtx.beginPath();
+    nCtx.arc(cx, wy, rw - 3, Math.PI, 0);
+    nCtx.lineTo(cx + rw - 3, wy + wh - 3);
+    nCtx.lineTo(cx - rw + 3, wy + wh - 3);
+    nCtx.closePath();
+    nCtx.fill();
+  }
+
+  // Dark-gray RZD station name sign ("КАЛИЩЕ") with red underline bar
+  ctx.fillStyle = '#2d3238';
+  ctx.fillRect(28, 66, 94, 28);
+  ctx.fillStyle = '#cf2e2e';
+  ctx.fillRect(28, 90, 94, 4);
+  ctx.fillStyle = '#f1f5f9';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('КАЛИЩЕ', 75, 83);
+
+  const map = new THREE.CanvasTexture(day);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const emissiveMap = new THREE.CanvasTexture(night);
+  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color(0xffd57e),
+    emissiveMap,
+    emissiveIntensity: 0.0,
+    roughness: 0.84,
+  });
+}
+
+function createArchSlab(radius, baseHeight, thickness, mat) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-radius, 0);
+  shape.lineTo(-radius, baseHeight);
+  shape.absarc(0, baseHeight, radius, Math.PI, 0, true);
+  shape.lineTo(radius, 0);
+  shape.closePath();
+
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: false,
+    curveSegments: 22,
+  });
+  geom.translate(0, 0, -thickness * 0.5);
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+function createArchTrimBand(outerR, innerR, thickness, mat) {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, outerR, Math.PI, 0, true);
+  shape.lineTo(innerR, 0);
+  shape.absarc(0, 0, innerR, 0, Math.PI, false);
+  shape.closePath();
+
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: false,
+    curveSegments: 22,
+  });
+  geom.translate(0, 0, -thickness * 0.5);
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Create clean reflective mullioned window texture (bright sky-gray glass + crisp white window frames,
+ * warm golden glow at night — avoids ugly pitch-black holes!).
+ */
+function createCathedralWindowMaterial() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, '#4f687a');
+  grad.addColorStop(0.55, '#7c99ad');
+  grad.addColorStop(1, '#3b5161');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Crisp light mullions (vertical & horizontal)
+  ctx.strokeStyle = '#d9dfe4';
+  ctx.lineWidth = 4;
+  for (let x = 32; x < 256; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 128);
+    ctx.stroke();
+  }
+  for (let y = 32; y < 128; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color(0xffd47a),
+    emissiveIntensity: 0.0,
+    roughness: 0.22,
+    metalness: 0.35,
+  });
+}
+
+/**
+ * Painted Byzantine mosaic icon texture (Christ / Mother of God in warm gold, crimson & cobalt) for Kupina portal.
+ */
+function createCathedralIconMaterial() {
+  const c = document.createElement('canvas');
+  c.width = 160;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+
+  // Dark stone outer frame
+  ctx.fillStyle = '#3a3c40';
+  ctx.fillRect(0, 0, 160, 256);
+
+  // Warm golden-ochre arched icon background
+  ctx.fillStyle = '#d6b478';
+  ctx.beginPath();
+  ctx.moveTo(14, 242);
+  ctx.lineTo(14, 72);
+  ctx.arc(80, 72, 66, Math.PI, 0, false);
+  ctx.lineTo(146, 242);
+  ctx.closePath();
+  ctx.fill();
+
+  // Golden halo
+  ctx.fillStyle = '#f2cc68';
+  ctx.beginPath();
+  ctx.arc(80, 78, 28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#9c6922';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Stylized Byzantine robes (crimson chiton + deep cobalt himation)
+  ctx.fillStyle = '#8f2c2a';
+  ctx.beginPath();
+  ctx.moveTo(46, 232);
+  ctx.lineTo(54, 112);
+  ctx.lineTo(106, 112);
+  ctx.lineTo(114, 232);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#2d4d73';
+  ctx.beginPath();
+  ctx.moveTo(54, 118);
+  ctx.lineTo(108, 128);
+  ctx.lineTo(96, 215);
+  ctx.lineTo(48, 195);
+  ctx.closePath();
+  ctx.fill();
+
+  // Head + white Gospel book accent
+  ctx.fillStyle = '#c89e78';
+  ctx.beginPath();
+  ctx.arc(80, 80, 13, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#f5f2e8';
+  ctx.fillRect(88, 138, 18, 26);
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.55 });
+}
+
+/**
+ * Clean, photo-accurate CAD-sculpted Cathedral "Неопалимая Купина" (matching both user photos!):
+ * - Wide, smooth white pyramidal cross silhouette (base ~30m, sloping smoothly at ~58 deg)
+ * - Sleek dark blue-charcoal standing-seam metal roofs (#2c3840) — NO chunky brown blobs!
+ * - Crisp thin arch roof caps around cascading white semicircular kokoshniki
+ * - Bright reflective white-mullioned semicircular windows & painted Byzantine mosaic icon
+ * - Slender white drum with arched slit windows + gleaming sunlit gold onion dome & cross
+ * - Granite-block retaining wall terrace + black wrought-iron fence + neat row of green pyramidal thujas!
+ */
+function buildKupinaCathedral(b, sampler, goldMat, emissiveMaterials) {
+  const group = new THREE.Group();
+  const { cx, cz } = centroidAndRadius(b.points);
+  const baseY = sampler.getLandElevation(cx, cz);
+
+  const cathedral = new THREE.Group();
+  cathedral.position.set(cx, baseY, cz);
+
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f1, roughness: 0.74 });
+  const slateRoofMat = new THREE.MeshStandardMaterial({ color: 0x2c3840, roughness: 0.44, metalness: 0.36 });
+  const ironFenceMat = new THREE.MeshStandardMaterial({ color: 0x20252b, roughness: 0.5, metalness: 0.55 });
+  const thujaMat = new THREE.MeshLambertMaterial({ color: 0x3b6941 });
+  const graniteBlockTex = createGraniteBlockTexture();
+  graniteBlockTex.repeat.set(9, 1.2);
+  const retainingWallMat = new THREE.MeshStandardMaterial({ map: graniteBlockTex, roughness: 0.88 });
+
+  const winMat = createCathedralWindowMaterial();
+  const iconMat = createCathedralIconMaterial();
+  const brightGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xf4c545,
+    roughness: 0.18,
+    metalness: 0.72,
+  });
+  emissiveMaterials.push({ mat: winMat, sunset: 0.65, night: 1.7 });
+
+  // 0. Granite-block retaining wall terrace + black iron fence + neat row of green thujas (exact photo detail!)
+  const terraceW = 40;
+  const terraceH = 2.2;
+  const terrace = new THREE.Mesh(new THREE.BoxGeometry(terraceW, terraceH + 2.0, terraceW), retainingWallMat);
+  terrace.position.y = terraceH * 0.5 - 1.0;
+  terrace.receiveShadow = true;
+  cathedral.add(terrace);
+
+  const plazaTop = new THREE.Mesh(
+    new THREE.BoxGeometry(terraceW - 0.5, 0.2, terraceW - 0.5),
+    new THREE.MeshStandardMaterial({ color: 0xc2beb6, roughness: 0.9 }),
+  );
+  plazaTop.position.y = terraceH + 0.05;
+  plazaTop.receiveShadow = true;
+  cathedral.add(plazaTop);
+
+  const halfF = terraceW * 0.5 - 0.45;
+  const fenceY = terraceH + 1.0;
+  for (let side = 0; side < 4; side++) {
+    const fGroup = new THREE.Group();
+    fGroup.rotation.y = (side * Math.PI) / 2;
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(terraceW - 1, 0.1, 0.1), ironFenceMat);
+    topRail.position.set(0, fenceY + 0.65, halfF);
+    fGroup.add(topRail);
+    const botRail = new THREE.Mesh(new THREE.BoxGeometry(terraceW - 1, 0.1, 0.1), ironFenceMat);
+    botRail.position.set(0, fenceY - 0.55, halfF);
+    fGroup.add(botRail);
+    for (let px = -halfF; px <= halfF; px += 4.2) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.65, 0.18), ironFenceMat);
+      post.position.set(px, fenceY, halfF);
+      fGroup.add(post);
+      // Small green pyramidal thujas lined along the fence (as seen in user's photo!)
+      if (Math.abs(px) > 3.5 && Math.abs(px) < halfF - 1.5) {
+        const thuja = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.3, 6), thujaMat);
+        thuja.position.set(px + 2.1, terraceH + 1.15, halfF - 1.0);
+        fGroup.add(thuja);
+      }
+    }
+    cathedral.add(fGroup);
+  }
+
+  // Main cathedral body on top of the terrace
+  const body = new THREE.Group();
+  body.position.y = terraceH;
+
+  // 1. ONE seamless 4-sided white truncated pyramid (exact 45-deg corners, ZERO intersecting side walls!)
+  // Base square: +-14.5m -> top square at y=13.8m: +-7.2m (58 deg iconic Kupina slope!)
+  const pyramidNave = new THREE.Mesh(
+    new THREE.CylinderGeometry(7.2 * Math.SQRT2, 14.5 * Math.SQRT2, 13.8, 4),
+    whiteMat,
+  );
+  pyramidNave.position.y = 6.9;
+  pyramidNave.rotation.y = Math.PI / 4;
+  pyramidNave.castShadow = true;
+  pyramidNave.receiveShadow = true;
+  body.add(pyramidNave);
+
+  // Subtle sleek dark-slate corner roof ribs running cleanly down each of the 4 diagonal pyramid hips
+  const hipLen = Math.hypot((14.5 - 7.2) * Math.SQRT2, 13.8);
+  const hipTilt = Math.atan2(13.8, (14.5 - 7.2) * Math.SQRT2);
+  for (let i = 0; i < 4; i++) {
+    const ang = (i * Math.PI) / 2 + Math.PI / 4;
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(hipLen, 0.35, 1.8), slateRoofMat);
+    const midR = ((14.5 + 7.2) * 0.5) * Math.SQRT2;
+    rib.position.set(Math.cos(ang) * midR, 6.95, Math.sin(ang) * midR);
+    rib.rotation.y = -ang;
+    rib.rotation.z = -hipTilt;
+    body.add(rib);
+
+    // Neat small shoulder roof cap on each diagonal corner at y=14.0
+    const capR = 7.1 * Math.SQRT2;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.65, 3.2), slateRoofMat);
+    cap.position.set(Math.cos(ang) * capR, 14.05, Math.sin(ang) * capR);
+    cap.rotation.y = -ang;
+    body.add(cap);
+  }
+
+  // Sleek dark-slate sloped upper tent roof capping the core smoothly beneath the drum
+  const upperTent = new THREE.Mesh(new THREE.ConeGeometry(10.6, 7.6, 8), slateRoofMat);
+  upperTent.position.y = 17.2;
+  upperTent.rotation.y = Math.PI / 8;
+  upperTent.castShadow = true;
+  body.add(upperTent);
+
+  // 2. Four clean cardinal facade ensembles tucked strictly inside each pyramid face (no side bleed!)
+  // Curved dark-slate apron shoulder sweeping cleanly over the lower wall
+  const shoulderShape = new THREE.Shape();
+  shoulderShape.moveTo(-9.6, 4.2);
+  shoulderShape.quadraticCurveTo(-7.2, 9.2, -4.2, 10.2);
+  shoulderShape.lineTo(-4.2, 8.2);
+  shoulderShape.quadraticCurveTo(-6.4, 7.4, -8.2, 4.2);
+  shoulderShape.closePath();
+  const shoulderGeomL = new THREE.ExtrudeGeometry(shoulderShape, { depth: 1.6, bevelEnabled: false });
+  shoulderGeomL.translate(0, 0, -0.8);
+
+  // Clean vertical white lower facade panel (narrower than the pyramid face so corners stay pure white!)
+  const lowerFaceShape = new THREE.Shape();
+  lowerFaceShape.moveTo(-9.8, 0);
+  lowerFaceShape.lineTo(9.8, 0);
+  lowerFaceShape.lineTo(7.0, 9.6);
+  lowerFaceShape.lineTo(-7.0, 9.6);
+  lowerFaceShape.closePath();
+  const lowerFaceGeom = new THREE.ExtrudeGeometry(lowerFaceShape, { depth: 1.4, bevelEnabled: false });
+  lowerFaceGeom.translate(0, 0, -0.7);
+
+  for (let i = 0; i < 4; i++) {
+    const facade = new THREE.Group();
+    facade.rotation.y = (i * Math.PI) / 2;
+
+    // A) Clean white vertical lower facade plane stepping neatly forward of the sloped base (z = 13.6)
+    const lowerFace = new THREE.Mesh(lowerFaceGeom, whiteMat);
+    lowerFace.position.set(0, 0, 12.6);
+    lowerFace.castShadow = true;
+    lowerFace.receiveShadow = true;
+    facade.add(lowerFace);
+
+    // Curved dark-slate apron shoulders sweeping left & right from the middle arch
+    for (const side of [-1, 1]) {
+      const sh = new THREE.Mesh(shoulderGeomL, slateRoofMat);
+      sh.position.set(0, 0, 12.6);
+      if (side > 0) sh.scale.x = -1;
+      facade.add(sh);
+    }
+
+    // B) Lower Central Semicircular Dark-Slate Portal Hood + Mullioned Fanlight + Painted Icon!
+    const portalArch = createArchTrimBand(4.1, 2.8, 1.35, slateRoofMat);
+    portalArch.position.set(0, 4.0, 13.55);
+    facade.add(portalArch);
+
+    const fanlight = new THREE.Mesh(new THREE.CircleGeometry(2.78, 22, 0, Math.PI), winMat);
+    fanlight.position.set(0, 4.0, 13.66);
+    facade.add(fanlight);
+
+    const fanRim = createArchTrimBand(2.88, 2.68, 0.14, whiteMat);
+    fanRim.position.set(0, 4.0, 13.74);
+    facade.add(fanRim);
+
+    const iconPanel = new THREE.Mesh(new THREE.BoxGeometry(2.45, 4.2, 0.35), iconMat);
+    iconPanel.position.set(0, 3.0, 13.85);
+    facade.add(iconPanel);
+
+    // Symmetrical small framed windows flanking the portal
+    for (const sx of [-5.3, 5.3]) {
+      const lowerWin = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.85, 0.25), winMat);
+      lowerWin.position.set(sx, 2.1, 13.38);
+      facade.add(lowerWin);
+      const upperWin = new THREE.Mesh(new THREE.CircleGeometry(0.68, 14, 0, Math.PI), winMat);
+      upperWin.position.set(sx, 4.85, 13.4);
+      facade.add(upperWin);
+    }
+
+    // C) Middle Clean White Semicircular Kokoshnik Arch (thin crisp 0.28m dark-slate cap)
+    const midArch = createArchSlab(4.3, 4.2, 1.8, whiteMat);
+    midArch.position.set(0, 5.2, 11.4);
+    facade.add(midArch);
+
+    const midCap = createArchTrimBand(4.56, 4.26, 2.0, slateRoofMat);
+    midCap.position.set(0, 9.4, 11.4);
+    facade.add(midCap);
+
+    const midWin = new THREE.Mesh(new THREE.CircleGeometry(1.15, 16, 0, Math.PI), winMat);
+    midWin.position.set(0, 10.1, 12.34);
+    facade.add(midWin);
+
+    // D) Upper Grand White Semicircular Kokoshnik Arch (compact depth so perpendicular caps never poke out!)
+    const topArch = createArchSlab(4.85, 4.2, 1.5, whiteMat);
+    topArch.position.set(0, 10.4, 7.6);
+    facade.add(topArch);
+
+    const topCap = createArchTrimBand(5.16, 4.84, 1.7, slateRoofMat);
+    topCap.position.set(0, 14.6, 7.6);
+    facade.add(topCap);
+
+    const goldArc = createArchTrimBand(4.45, 4.28, 0.08, brightGoldMat);
+    goldArc.position.set(0, 14.6, 8.38);
+    facade.add(goldArc);
+
+    const topWin = new THREE.Mesh(new THREE.CircleGeometry(3.25, 22, 0, Math.PI), winMat);
+    topWin.position.set(0, 13.8, 8.4);
+    facade.add(topWin);
+
+    body.add(facade);
+  }
+
+  // 3. Crown ring of 8 delicate white semicircular kokoshniki with thin dark-slate caps
+  for (let k = 0; k < 8; k++) {
+    const ang = (k * Math.PI) / 4;
+    const miniArch = createArchSlab(1.55, 1.2, 1.0, whiteMat);
+    miniArch.position.set(Math.sin(ang) * 3.4, 18.8, Math.cos(ang) * 3.4);
+    miniArch.rotation.y = ang;
+    body.add(miniArch);
+
+    const miniCap = createArchTrimBand(1.75, 1.54, 1.15, slateRoofMat);
+    miniCap.position.set(Math.sin(ang) * 3.4, 20.0, Math.cos(ang) * 3.4);
+    miniCap.rotation.y = ang;
+    body.add(miniCap);
+  }
+
+  // 4. Slender white cylindrical drum with 8 framed arched narrow windows + subtle stone cornice
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 3.1, 5.6, 24), whiteMat);
+  drum.position.y = 23.2;
+  drum.castShadow = true;
+  body.add(drum);
+
+  const drumCornice = new THREE.Mesh(new THREE.CylinderGeometry(3.28, 3.05, 0.55, 24), whiteMat);
+  drumCornice.position.y = 26.05;
+  body.add(drumCornice);
+
+  for (let w = 0; w < 8; w++) {
+    const ang = (w * Math.PI) / 4;
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.48, 2.8, 0.2), winMat);
+    slit.position.set(Math.sin(ang) * 3.02, 23.2, Math.cos(ang) * 3.02);
+    slit.rotation.y = ang;
+    body.add(slit);
+  }
+
+  // 5. Brilliant sunlit golden onion dome + tall Orthodox cross!
+  const cupola = createOnionDome(3.85, 7.0, brightGoldMat);
+  cupola.position.y = 26.2;
+  body.add(cupola);
+
+  cathedral.add(body);
+  group.add(cathedral);
+  return group;
+}
+
+function buildTraditionalChurch(b, sampler, goldMat) {
+  const group = new THREE.Group();
+  const { cx, cz, radius } = centroidAndRadius(b.points);
+  const baseY = sampler.getLandElevation(cx, cz);
+  const foundationY = baseY - 3.5;
+
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.76 });
+  const greenRoofMat = new THREE.MeshStandardMaterial({ color: 0x3a6b58, roughness: 0.6, metalness: 0.15 });
+
+  const wallH = Math.max(9.5, Math.min(b.height || 10, 16));
+  group.add(
+    createCustomBuildingMesh(b.points, baseY, foundationY, wallH, whiteMat, greenRoofMat, {
+      pitched: true,
+      roofHeight: Math.min(5.0, radius * 0.42),
+    }),
+  );
+
+  const drumR = Math.max(1.8, Math.min(radius * 0.28, 3.4));
+  const drumH = drumR * 1.7;
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(drumR, drumR * 1.06, drumH, 8), whiteMat);
+  drum.position.set(cx, baseY + wallH + drumH * 0.5 + 1.2, cz);
+  drum.castShadow = true;
+  group.add(drum);
+
+  const cupola = createOnionDome(drumR * 1.15, drumR * 2.1, goldMat);
+  cupola.position.set(cx, baseY + wallH + drumH + 1.0, cz);
+  group.add(cupola);
+
+  return group;
+}
+
+function createMedievalTower({
+  x,
+  y,
+  z,
+  radius,
+  shaftH,
+  roofH,
+  shaftMat,
+  roofMat,
+  corbelMat,
+  darkMat,
+  goldMat,
+  hasClock = false,
+  clockMat = null,
+}) {
+  const tower = new THREE.Group();
+  tower.position.set(x, y, z);
+
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.94, radius, shaftH, 18), shaftMat);
+  shaft.position.y = shaftH * 0.5;
+  shaft.castShadow = true;
+  shaft.receiveShadow = true;
+  tower.add(shaft);
+
+  if (corbelMat) {
+    const corbel1 = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 1.04, radius * 0.98, 0.55, 18),
+      corbelMat,
+    );
+    corbel1.position.y = shaftH - 1.2;
+    tower.add(corbel1);
+  }
+
+  for (let i = 0; i < 6; i++) {
+    const ang = (i * Math.PI) / 3;
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.35, 0.3), darkMat);
+    win.position.set(Math.sin(ang) * (radius * 0.95), shaftH - 1.8, Math.cos(ang) * (radius * 0.95));
+    win.rotation.y = ang;
+    tower.add(win);
+  }
+
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(radius * 1.24, roofH, 18), roofMat);
+  roof.position.y = shaftH + roofH * 0.5 - 0.12;
+  roof.castShadow = true;
+  tower.add(roof);
+
+  const topY = shaftH + roofH - 0.12;
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8), goldMat);
+  ball.position.y = topY + 0.22;
+  tower.add(ball);
+
+  const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.07, 2.9, 6), darkMat);
+  needle.position.y = topY + 1.65;
+  tower.add(needle);
+
+  const vane = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.06), darkMat);
+  vane.position.set(0.7, topY + 2.6, 0);
+  tower.add(vane);
+
+  if (hasClock && clockMat) {
+    for (let f = 0; f < 4; f++) {
+      const ang = (f * Math.PI) / 2;
+      const frame = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.25, 14), darkMat);
+      frame.rotation.x = Math.PI / 2;
+      frame.rotation.z = ang;
+      frame.position.set(Math.sin(ang) * (radius * 0.97), shaftH - 2.3, Math.cos(ang) * (radius * 0.97));
+      tower.add(frame);
+
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.92, 14), clockMat);
+      face.position.set(Math.sin(ang) * (radius * 1.02), shaftH - 2.3, Math.cos(ang) * (radius * 1.02));
+      face.rotation.y = ang;
+      tower.add(face);
+    }
+  }
+
+  return tower;
+}
+
+/**
+ * Photo-accurate "Андерсенград" polished from Photo 5 (Ворота Андерсенграда со стороны ул. Солнечной)
+ * + Wikimedia photos (andersen_1.jpg & andersen_2.jpg):
+ * - Authentic mottled cobblestone/boulder-stone masonry on all towers, gate walls & fountain walls!
+ * - Front "Ворота Андерсенграда": twin stout cobblestone round towers with bright red tiled conical roofs
+ *   connected by a red-brick gatehouse bridge with loophole slits & arched entrance!
+ * - Rectangular granite-rimmed shallow reflective fountain basin with stone waterfall cascade & warm brick plaza!
+ * - Stepped inner fortress behind the pool: red-brick gallery with tiled roof, central cream-gabled Gothic hall,
+ *   slim red-brick & stone towers with red/slate spires, and tall clock tower!
+ */
+function buildAndersengradComplex(buildingsList, sampler, redTileMat, emissiveMaterials) {
+  const group = new THREE.Group();
+  group.name = 'Andersengrad';
+
+  let sumX = 0;
+  let sumZ = 0;
+  for (const b of buildingsList) {
+    const c = centroidAndRadius(b.points);
+    sumX += c.cx;
+    sumZ += c.cz;
+  }
+  const cx = sumX / buildingsList.length;
+  const cz = sumZ / buildingsList.length;
+  const baseY = sampler.getLandElevation(cx, cz);
+
+  const fortress = new THREE.Group();
+  fortress.position.set(cx, baseY, cz);
+
+  const cobbleTex = createCobblestoneTexture();
+  cobbleTex.repeat.set(3, 2.5);
+  const cobbleWallTex = createCobblestoneTexture();
+  cobbleWallTex.repeat.set(6, 1);
+
+  const cobblestoneMat = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.9 });
+  const cobbleLowWallMat = new THREE.MeshStandardMaterial({ map: cobbleWallTex, roughness: 0.92 });
+  const redBrickMat = new THREE.MeshStandardMaterial({ color: 0xb6543f, roughness: 0.88 });
+  const creamPlasterMat = new THREE.MeshStandardMaterial({ color: 0xe6decf, roughness: 0.85 });
+  const corbelBrickMat = new THREE.MeshStandardMaterial({ color: 0xdad2c4, roughness: 0.86 });
+  const slateShingleMat = new THREE.MeshStandardMaterial({ color: 0x515753, roughness: 0.84 });
+  const darkGraniteMat = new THREE.MeshStandardMaterial({ color: 0x3b4045, roughness: 0.45, metalness: 0.2 });
+  const darkIronMat = new THREE.MeshStandardMaterial({ color: 0x252a2f, roughness: 0.55, metalness: 0.45 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xdba94a, roughness: 0.28, metalness: 0.72 });
+  const warmPavingMat = new THREE.MeshStandardMaterial({ color: 0xc9a992, roughness: 0.9 });
+  const poolWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x79968c,
+    roughness: 0.16,
+    metalness: 0.25,
+  });
+
+  const clockMat = new THREE.MeshStandardMaterial({
+    color: 0xfffdf5,
+    emissive: new THREE.Color(0xffe096),
+    emissiveIntensity: 0.15,
+    roughness: 0.5,
+  });
+  const warmWinMat = new THREE.MeshStandardMaterial({
+    color: 0x3a342f,
+    emissive: new THREE.Color(0xffc96b),
+    emissiveIntensity: 0.0,
+    roughness: 0.4,
+  });
+  emissiveMaterials.push(
+    { mat: clockMat, sunset: 0.6, night: 1.6 },
+    { mat: warmWinMat, sunset: 0.6, night: 1.5 },
+  );
+
+  // 1. Warm cobblestone entrance plaza + stepped upper boulder terrace (Photo 5!)
+  const plaza = new THREE.Mesh(new THREE.BoxGeometry(56, 0.8, 52), warmPavingMat);
+  plaza.position.set(0, -0.1, 2);
+  plaza.receiveShadow = true;
+  fortress.add(plaza);
+
+  const upperTerrace = new THREE.Mesh(new THREE.BoxGeometry(46, 2.2, 34), cobbleLowWallMat);
+  upperTerrace.position.set(3, 1.1, -6);
+  upperTerrace.receiveShadow = true;
+  fortress.add(upperTerrace);
+
+  // 2. Iconic Foreground Fountain Basin Pool with dark granite rim & cobblestone walls (Photo 5!)
+  const poolW = 20;
+  const poolD = 12;
+  const poolX = -10;
+  const poolZ = 17;
+
+  const poolRim = new THREE.Mesh(new THREE.BoxGeometry(poolW + 1.4, 0.9, poolD + 1.4), darkGraniteMat);
+  poolRim.position.set(poolX, 0.45, poolZ);
+  poolRim.receiveShadow = true;
+  fortress.add(poolRim);
+
+  const poolWater = new THREE.Mesh(new THREE.BoxGeometry(poolW, 0.96, poolD), poolWaterMat);
+  poolWater.position.set(poolX, 0.46, poolZ);
+  fortress.add(poolWater);
+
+  // Cobblestone perimeter low parapet wall along the right of the pool up to the Gate!
+  const frontWall = new THREE.Mesh(new THREE.BoxGeometry(16, 1.8, 1.2), cobbleLowWallMat);
+  frontWall.position.set(14, 1.1, 18.5);
+  frontWall.castShadow = true;
+  fortress.add(frontWall);
+
+  // Mini stone waterfall cascade pouring into the pool from the upper terrace (Photo 5!)
+  const cascade = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, 2.0), cobbleLowWallMat);
+  cascade.position.set(poolX, 1.2, poolZ - poolD * 0.5 - 0.6);
+  fortress.add(cascade);
+
+  // 3. "Ворота Андерсенграда" — Twin stout cobblestone round gate towers + red-brick gatehouse bridge (Photo 5!)
+  const gateGroup = new THREE.Group();
+  gateGroup.position.set(6, 0.3, 16.5);
+
+  // Left larger cobblestone gate tower sitting right at the corner of the pool!
+  gateGroup.add(
+    createMedievalTower({
+      x: -4.2,
+      y: 0,
+      z: 0,
+      radius: 3.1,
+      shaftH: 7.4,
+      roofH: 5.2,
+      shaftMat: cobblestoneMat,
+      roofMat: redTileMat,
+      corbelMat: null,
+      darkMat: darkIronMat,
+      goldMat,
+    }),
+  );
+
+  // Right slightly smaller cobblestone gate tower
+  gateGroup.add(
+    createMedievalTower({
+      x: 4.0,
+      y: 0,
+      z: -0.6,
+      radius: 2.5,
+      shaftH: 6.4,
+      roofH: 4.5,
+      shaftMat: cobblestoneMat,
+      roofMat: redTileMat,
+      corbelMat: null,
+      darkMat: darkIronMat,
+      goldMat,
+    }),
+  );
+
+  // Red-brick connecting gatehouse wall with 3 loophole slits, arched wooden portal & red-tile pitched roof!
+  const gateBridge = new THREE.Mesh(new THREE.BoxGeometry(6.2, 5.2, 2.8), redBrickMat);
+  gateBridge.position.set(-0.1, 2.6, -0.3);
+  gateBridge.castShadow = true;
+  gateGroup.add(gateBridge);
+
+  const gateRoof = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 2.2, 6.6, 3), redTileMat);
+  gateRoof.rotation.z = Math.PI / 2;
+  gateRoof.position.set(-0.1, 5.9, -0.3);
+  gateRoof.castShadow = true;
+  gateGroup.add(gateRoof);
+
+  const gateDoor = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.0, 3.0), darkIronMat);
+  gateDoor.position.set(-0.1, 1.5, -0.3);
+  gateGroup.add(gateDoor);
+
+  fortress.add(gateGroup);
+
+  // 4. Inner Fortress Gallery Wall with bright-red tiled roof & arched stone niches (andersen_1.jpg)
+  const buildGalleryWall = (wx, wz, len, rotY) => {
+    const g = new THREE.Group();
+    g.position.set(wx, 2.2, wz);
+    g.rotation.y = rotY;
+
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(len, 4.0, 2.6), redBrickMat);
+    wall.position.y = 2.0;
+    wall.castShadow = true;
+    g.add(wall);
+
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 2.3, len + 0.6, 3), redTileMat);
+    roof.rotation.z = Math.PI / 2;
+    roof.scale.set(1, 1, 1.2);
+    roof.position.y = 4.7;
+    roof.castShadow = true;
+    g.add(roof);
+
+    const numArches = Math.max(2, Math.floor(len / 5.5));
+    for (let a = 0; a < numArches; a++) {
+      const ax = -len * 0.5 + (a + 0.5) * (len / numArches);
+      const archFrame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.8, 0.45), cobblestoneMat);
+      archFrame.position.set(ax, 1.4, 1.35);
+      g.add(archFrame);
+      const niche = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.2, 0.52), creamPlasterMat);
+      niche.position.set(ax, 1.25, 1.38);
+      g.add(niche);
+    }
+    return g;
+  };
+
+  fortress.add(buildGalleryWall(22, -6, 28, Math.PI / 2));
+  fortress.add(buildGalleryWall(3, -20, 32, Math.PI));
+
+  // 5. Central Steep-Gabled Medieval Gothic Hall (cream plaster gable + lancet windows + red-brick body)
+  const hall = new THREE.Group();
+  hall.position.set(4, 2.2, -5);
+
+  const hallBody = new THREE.Mesh(new THREE.BoxGeometry(11.5, 7.6, 15.0), redBrickMat);
+  hallBody.position.y = 3.8;
+  hallBody.castShadow = true;
+  hall.add(hallBody);
+
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-5.8, 0);
+  gableShape.lineTo(5.8, 0);
+  gableShape.lineTo(5.8, 7.6);
+  gableShape.lineTo(0, 14.6);
+  gableShape.lineTo(-5.8, 7.6);
+  gableShape.closePath();
+
+  const gableGeom = new THREE.ExtrudeGeometry(gableShape, { depth: 0.65, bevelEnabled: false });
+  gableGeom.translate(0, 0, -0.32);
+
+  for (const gz of [7.55, -7.55]) {
+    const gFace = new THREE.Mesh(gableGeom, creamPlasterMat);
+    gFace.position.z = gz;
+    gFace.castShadow = true;
+    hall.add(gFace);
+
+    const zSign = gz > 0 ? 1 : -1;
+    for (const wx of [-2.0, 0, 2.0]) {
+      const hWin = wx === 0 ? 2.6 : 1.9;
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.8, hWin, 0.35), warmWinMat);
+      win.position.set(wx, 9.6, gz + zSign * 0.32);
+      hall.add(win);
+    }
+    const mainWin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.0, 0.35), warmWinMat);
+    mainWin.position.set(0, 4.3, gz + zSign * 0.32);
+    hall.add(mainWin);
+  }
+
+  const roofSlopeLen = Math.hypot(6.2, 7.4);
+  const roofTilt = Math.atan2(7.4, 6.2);
+  for (const side of [-1, 1]) {
+    const plane = new THREE.Mesh(new THREE.BoxGeometry(roofSlopeLen, 0.42, 16.0), redTileMat);
+    plane.position.set(side * 3.1, 11.2, 0);
+    plane.rotation.z = -side * roofTilt;
+    plane.castShadow = true;
+    hall.add(plane);
+  }
+  fortress.add(hall);
+
+  // 6. Upper Fortress Towers (alternating cobblestone + red brick, red tile + dark slate cones!)
+  fortress.add(
+    createMedievalTower({
+      x: 21.5,
+      y: 2.2,
+      z: 7.5,
+      radius: 2.4,
+      shaftH: 9.8,
+      roofH: 6.0,
+      shaftMat: redBrickMat,
+      roofMat: slateShingleMat,
+      corbelMat: corbelBrickMat,
+      darkMat: darkIronMat,
+      goldMat,
+    }),
+  );
+
+  fortress.add(
+    createMedievalTower({
+      x: -14.5,
+      y: 2.2,
+      z: -3.5,
+      radius: 3.4,
+      shaftH: 10.6,
+      roofH: 6.4,
+      shaftMat: cobblestoneMat,
+      roofMat: redTileMat,
+      corbelMat: null,
+      darkMat: darkIronMat,
+      goldMat,
+    }),
+  );
+
+  // Tall Ратушная башня (Clock Tower)
+  fortress.add(
+    createMedievalTower({
+      x: -8.5,
+      y: 2.2,
+      z: -18.5,
+      radius: 3.0,
+      shaftH: 13.8,
+      roofH: 8.2,
+      shaftMat: redBrickMat,
+      roofMat: slateShingleMat,
+      corbelMat: corbelBrickMat,
+      darkMat: darkIronMat,
+      goldMat,
+      hasClock: true,
+      clockMat,
+    }),
+  );
+
+  fortress.add(
+    createMedievalTower({
+      x: 20.5,
+      y: 2.2,
+      z: -19.5,
+      radius: 2.7,
+      shaftH: 9.4,
+      roofH: 5.8,
+      shaftMat: cobblestoneMat,
+      roofMat: redTileMat,
+      corbelMat: null,
+      darkMat: darkIronMat,
+      goldMat,
+    }),
+  );
+
+  group.add(fortress);
+  return group;
+}
+
+function buildStationsAndPlatforms(stationBuildings, platforms, sampler, stationMat) {
+  const group = new THREE.Group();
+  group.name = 'StationsAndPlatforms';
+
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x454f59, roughness: 0.72 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xc9c6be, roughness: 0.88 });
+  const yellowTrimMat = new THREE.MeshLambertMaterial({ color: 0xe6be4a });
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x4e6478, roughness: 0.55, metalness: 0.25 });
+
+  const chimneyMat = new THREE.MeshStandardMaterial({ color: 0xd0ccc4, roughness: 0.9 });
+  const rzdRedMat = new THREE.MeshStandardMaterial({ color: 0xcf2e2e, roughness: 0.65 });
+
+  for (const b of stationBuildings) {
+    const { cx, cz } = centroidAndRadius(b.points);
+    const baseY = sampler.getLandElevation(cx, cz);
+    // Authentic 1-story elongated historic Kalishche station (~5.4m walls + low 2.2m dark hipped roof + brick chimneys!)
+    const h = 5.4;
+    group.add(
+      createCustomBuildingMesh(b.points, baseY, baseY - 3.0, h, stationMat, roofMat, {
+        tileW: 13.5,
+        tileH: 5.4,
+        pitched: true,
+        roofHeight: 2.2,
+      }),
+    );
+
+    // Historic plastered brick chimneys rising from the station roof (seen in user's 2025 photo!)
+    for (const off of [-6, 4]) {
+      const chim = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.4, 0.9), chimneyMat);
+      chim.position.set(cx + off * 0.4, baseY + h + 2.1, cz + off * 0.85);
+      chim.castShadow = true;
+      group.add(chim);
+    }
+
+    // Adjacent RZD passenger platform slab with red/yellow safety strip & modern canopy
+    const pfX = cx + 22;
+    const pfZ = cz + 6;
+    const pfY = sampler.getLandElevation(pfX, pfZ);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.4, 95), concreteMat);
+    slab.position.set(pfX, pfY + 0.7, pfZ);
+    slab.rotation.y = -0.35;
+    slab.castShadow = true;
+    slab.receiveShadow = true;
+    group.add(slab);
+
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.35, 36), canopyMat);
+    canopy.position.set(pfX, pfY + 4.4, pfZ);
+    canopy.rotation.y = -0.35;
+    canopy.castShadow = true;
+    group.add(canopy);
+
+    const rzdTrim = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.16, 36.2), rzdRedMat);
+    rzdTrim.position.set(pfX, pfY + 4.25, pfZ);
+    rzdTrim.rotation.y = -0.35;
+    group.add(rzdTrim);
+  }
+
+  for (const pf of platforms || []) {
+    if (!pf.points || pf.points.length < 2) continue;
+    if (pf.is_poly && pf.points.length >= 3) {
+      const { cx, cz } = centroidAndRadius(pf.points);
+      const baseY = sampler.getLandElevation(cx, cz);
+      group.add(
+        createCustomBuildingMesh(pf.points, baseY, baseY - 1.5, 1.45, concreteMat, concreteMat, {
+          pitched: false,
+        }),
+      );
+    } else {
+      const pts = pf.points;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (segLen < 1.0) continue;
+        const mx = (a[0] + b[0]) * 0.5;
+        const mz = (a[1] + b[1]) * 0.5;
+        const my = sampler.getLandElevation(mx, mz);
+        const angle = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(segLen, 1.4, 4.4), concreteMat);
+        slab.position.set(mx, my + 0.7, mz);
+        slab.rotation.y = angle;
+        slab.castShadow = true;
+        slab.receiveShadow = true;
+        group.add(slab);
+
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.08, 0.35), yellowTrimMat);
+        stripe.position.set(mx, my + 1.42, mz);
+        stripe.rotation.y = angle;
+        group.add(stripe);
+      }
+    }
+  }
+
+  return group;
+}
+
+/**
+ * Red-brick Soviet postmodern facade texture for Мэрия (narrow vertical recessed window bays + upper slits).
+ */
+function createMeriaBrickMaterial() {
+  const size = 512;
+  const day = document.createElement('canvas');
+  day.width = size;
+  day.height = size;
+  const dCtx = day.getContext('2d');
+
+  const night = document.createElement('canvas');
+  night.width = size;
+  night.height = size;
+  const nCtx = night.getContext('2d');
+
+  // Rich warm terracotta red brick (#b0492e from Photo 2)
+  dCtx.fillStyle = '#b0492e';
+  dCtx.fillRect(0, 0, size, size);
+  nCtx.fillStyle = '#000000';
+  nCtx.fillRect(0, 0, size, size);
+
+  for (let y = 0; y < size; y += 6) {
+    const sh = (hashSeed(y, 9) - 0.5) * 14;
+    dCtx.fillStyle = `rgb(${176 + sh}, ${73 + sh * 0.5}, ${46 + sh * 0.4})`;
+    dCtx.fillRect(0, y, size, 4.5);
+    dCtx.fillStyle = 'rgba(75, 25, 14, 0.16)';
+    dCtx.fillRect(0, y + 4.5, size, 1.5);
+  }
+
+  // Row of small upper attic square slits (exact detail on Meria side wings!)
+  for (let x = 20; x < size; x += 34) {
+    dCtx.fillStyle = '#53271c';
+    dCtx.fillRect(x, 42, 16, 20);
+  }
+
+  // Signature dense rhythmic narrow vertical window slots on 2nd-3rd floor band
+  for (let x = 16; x < size; x += 32) {
+    dCtx.fillStyle = '#6c2c1d';
+    dCtx.fillRect(x - 2, 118, 18, 175);
+    dCtx.fillStyle = '#475c6e';
+    dCtx.fillRect(x, 124, 14, 164);
+    dCtx.fillStyle = '#d6d4ce';
+    dCtx.fillRect(x, 198, 14, 5);
+    if (hashSeed(x, 17) > 0.42) {
+      nCtx.fillStyle = '#ffda88';
+      nCtx.fillRect(x + 2, 126, 10, 158);
+    }
+  }
+
+  // Ground-floor light framed wide windows
+  for (let x = 28; x < size; x += 112) {
+    dCtx.fillStyle = '#ebe8e0';
+    dCtx.fillRect(x - 4, 370, 72, 92);
+    dCtx.fillStyle = '#4a5f70';
+    dCtx.fillRect(x, 374, 64, 84);
+    dCtx.fillStyle = '#ebe8e0';
+    dCtx.fillRect(x + 30, 374, 4, 84);
+    nCtx.fillStyle = '#ffe2a0';
+    nCtx.fillRect(x + 3, 377, 58, 78);
+  }
+
+  const map = new THREE.CanvasTexture(day);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const emissiveMap = new THREE.CanvasTexture(night);
+  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color(0xffd57e),
+    emissiveMap,
+    emissiveIntensity: 0.0,
+    roughness: 0.86,
+  });
+}
+
+/**
+ * Coat of arms (герб Соснового Бора) circular plaque texture for the Мэрия pediment.
+ */
+function createSosnovyBorEmblemTexture() {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+
+  // Circular white stone medallion frame
+  ctx.fillStyle = '#ece9e1';
+  ctx.beginPath();
+  ctx.arc(128, 128, 122, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Shield clipped circle: green upper-right (pine forest) + blue lower-left (Gulf of Finland) + silver diagonal wave
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(128, 128, 96, 0, Math.PI * 2);
+  ctx.clip();
+
+  ctx.fillStyle = '#2d7a47';
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.fillStyle = '#2366a8';
+  ctx.beginPath();
+  ctx.moveTo(0, 60);
+  ctx.lineTo(200, 256);
+  ctx.lineTo(0, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  // Silver diagonal stripe
+  ctx.strokeStyle = '#edf2f7';
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.moveTo(30, 35);
+  ctx.lineTo(225, 225);
+  ctx.stroke();
+
+  // Golden stylized fortress/tree emblem hint
+  ctx.fillStyle = '#e8b948';
+  ctx.fillRect(142, 68, 34, 46);
+  ctx.restore();
+
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(128, 128, 96, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Festive geometric stair balustrade banner texture for Мэрия front stairs (Photo 2).
+ */
+function createMeriaStairBannerTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f3f4f6';
+  ctx.fillRect(0, 0, 512, 128);
+  const cols = ['#2563eb', '#dc2626', '#60a5fa', '#f87171', '#1e40af'];
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = cols[i % cols.length];
+    const x = (i * 19) % 512;
+    const y = ((i * 37) % 100) + 10;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + 22, y - 16);
+    ctx.lineTo(x + 36, y + 6);
+    ctx.lineTo(x + 14, y + 22);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Photo-accurate СКК «Энергетик» wing facade texture (Photo 1):
+ * - Gray concrete lower plinth
+ * - Deep red-brick piers alternating with tall vertical dark-glass windows
+ * - Iconic royal-blue upper fascia banner ("ЛЕНИНГРАДСКАЯ АТОМНАЯ СТАНЦИЯ" / "РАБОТА И ПРИЗВАНИЕ")
+ */
+function createEnergetikWingMaterial(bannerText, isLeft) {
+  const w = 1024;
+  const h = 256;
+  const day = document.createElement('canvas');
+  day.width = w;
+  day.height = h;
+  const ctx = day.getContext('2d');
+
+  const night = document.createElement('canvas');
+  night.width = w;
+  night.height = h;
+  const nCtx = night.getContext('2d');
+  nCtx.fillStyle = '#000000';
+  nCtx.fillRect(0, 0, w, h);
+
+  // Rich red brick background
+  ctx.fillStyle = '#9c3e29';
+  ctx.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 6) {
+    ctx.fillStyle = 'rgba(65, 22, 12, 0.16)';
+    ctx.fillRect(0, y + 4.5, w, 1.5);
+  }
+
+  // Light gray concrete lower plinth
+  ctx.fillStyle = '#b9b6ae';
+  ctx.fillRect(0, h - 54, w, 54);
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  ctx.fillRect(0, h - 54, w, 4);
+
+  // Royal-blue upper fascia banner (signature detail from Photo 1!)
+  ctx.fillStyle = '#323a8f';
+  ctx.fillRect(14, 14, w - 28, 56);
+  // Subtle warm sunset accent box on one end of the banner
+  if (isLeft) {
+    const grad = ctx.createLinearGradient(w - 170, 14, w - 170, 70);
+    grad.addColorStop(0, '#4f629c');
+    grad.addColorStop(1, '#c97e68');
+    ctx.fillStyle = grad;
+    ctx.fillRect(w - 175, 16, 158, 52);
+  } else {
+    ctx.fillStyle = '#1f265c';
+    ctx.fillRect(16, 16, 175, 52);
+  }
+  ctx.fillStyle = '#eef2ff';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(bannerText, isLeft ? w * 0.44 : w * 0.56, 43);
+
+  // Rhythmic tall vertical dark-glass windows separated by red-brick piers (10 bays!)
+  const bays = 10;
+  const step = (w - 60) / bays;
+  for (let i = 0; i < bays; i++) {
+    const wx = 34 + i * step;
+    const wy = 84;
+    const ww = step * 0.56;
+    const wh = 108;
+    ctx.fillStyle = '#3c4c5c';
+    ctx.fillRect(wx, wy, ww, wh);
+    ctx.strokeStyle = '#d5d8dc';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(wx, wy, ww, wh);
+    ctx.fillStyle = '#d5d8dc';
+    ctx.fillRect(wx, wy + wh * 0.65, ww, 3);
+    ctx.fillRect(wx + ww * 0.48, wy, 2.5, wh);
+
+    // Light-gray concrete pier base below each red-brick pilaster
+    nCtx.fillStyle = '#ffe0a0';
+    nCtx.fillRect(wx + 3, wy + 3, ww - 6, wh - 6);
+  }
+
+  const map = new THREE.CanvasTexture(day);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const emissiveMap = new THREE.CanvasTexture(night);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color(0xffd68a),
+    emissiveMap,
+    emissiveIntensity: 0.0,
+    roughness: 0.82,
+  });
+}
+
+/**
+ * Glowing LED video screen texture on СКК «Энергетик» (right of central 3-arch portico in Photo 1!).
+ */
+function createLedScreenMaterial() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 256, 192);
+  grad.addColorStop(0, '#f59e0b');
+  grad.addColorStop(0.5, '#dc2626');
+  grad.addColorStop(1, '#1d4ed8');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('СКК ЭНЕРГЕТИК', 128, 86);
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('СОСНОВЫЙ БОР', 128, 122);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({
+    map: tex,
+    emissiveMap: tex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.65,
+    roughness: 0.25,
+  });
+}
+
+/**
+ * Photo-accurate 3D model of СКК «Энергетик» (Photo 1, Ленинградская ул., 11):
+ * - Wide symmetrical red-brick wings with gray concrete plinths, tall vertical windows & royal-blue LAES banners
+ * - Central light-gray/silver-white 3-arch entrance portico with gentle triangular gable peak & 3 entrance canopies
+ * - Wide granite front stairs & glowing LED screen on the right of the portico
+ */
+function buildSkkEnergetik(b, sampler, emissiveMaterials) {
+  const group = new THREE.Group();
+  const { cx, cz } = centroidAndRadius(b.points);
+  const baseY = sampler.getLandElevation(cx, cz);
+
+  const skk = new THREE.Group();
+  skk.position.set(cx, baseY, cz);
+  // Front facade faces ENE (+0.917, -0.399) straight toward Ленинградская ул. & Мэрия
+  skk.rotation.y = Math.atan2(0.917, -0.399);
+
+  const redBrickMat = new THREE.MeshStandardMaterial({ color: 0x9c3e29, roughness: 0.88 });
+  const lightPanelMat = new THREE.MeshStandardMaterial({ color: 0xd5d8dc, roughness: 0.58, metalness: 0.12 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xb6b4ad, roughness: 0.9 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x6f747a, roughness: 0.88 });
+  const darkGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x2a3947,
+    emissive: new THREE.Color(0xffd482),
+    emissiveIntensity: 0.0,
+    roughness: 0.25,
+    metalness: 0.35,
+  });
+
+  const leftWingFrontMat = createEnergetikWingMaterial('ЛЕНИНГРАДСКАЯ АТОМНАЯ СТАНЦИЯ', true);
+  const rightWingFrontMat = createEnergetikWingMaterial('РАБОТА И ПРИЗВАНИЕ', false);
+  const ledMat = createLedScreenMaterial();
+
+  emissiveMaterials.push(
+    { mat: leftWingFrontMat, sunset: 0.55, night: 1.35 },
+    { mat: rightWingFrontMat, sunset: 0.55, night: 1.35 },
+    { mat: darkGlassMat, sunset: 0.65, night: 1.5 },
+    { mat: ledMat, sunset: 0.95, night: 1.6 },
+  );
+
+  // 1. Foundation slab
+  const foundation = new THREE.Mesh(new THREE.BoxGeometry(108, 3.0, 44), concreteMat);
+  foundation.position.set(0, -1.4, -2);
+  skk.add(foundation);
+
+  // 2. Left & Right Red-Brick Sports Wings (each 36m wide x 10.5m tall x 36m deep)
+  const wingW = 36;
+  const wingH = 10.5;
+  const wingD = 36;
+  for (const side of [-1, 1]) {
+    const frontMat = side < 0 ? leftWingFrontMat : rightWingFrontMat;
+    const mats = [redBrickMat, redBrickMat, roofMat, roofMat, frontMat, redBrickMat];
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(wingW, wingH, wingD), mats);
+    wing.position.set(side * 34, wingH * 0.5, 0);
+    wing.castShadow = true;
+    wing.receiveShadow = true;
+    skk.add(wing);
+  }
+
+  // 3. Recessed central red-brick core connecting the two wings (34m wide x 11.2m tall)
+  const centerCore = new THREE.Mesh(new THREE.BoxGeometry(34, 11.2, 30), redBrickMat);
+  centerCore.position.set(0, 5.6, -2);
+  centerCore.castShadow = true;
+  centerCore.receiveShadow = true;
+  skk.add(centerCore);
+
+  // Lower glazed lobbies flanking the central 3-arch portico (light-gray frieze + vertical windows)
+  for (const side of [-1, 1]) {
+    const lobby = new THREE.Mesh(new THREE.BoxGeometry(9.5, 6.2, 7.5), redBrickMat);
+    lobby.position.set(side * 12.2, 3.1, 14.5);
+    skk.add(lobby);
+
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(9.7, 1.5, 7.7), lightPanelMat);
+    fascia.position.set(side * 12.2, 5.6, 14.5);
+    skk.add(fascia);
+
+    const winRow = new THREE.Mesh(new THREE.BoxGeometry(8.2, 3.6, 0.3), darkGlassMat);
+    winRow.position.set(side * 12.2, 2.5, 18.25);
+    skk.add(winRow);
+  }
+
+  // 4. Iconic Central 3-Arch Entrance Portico (light-gray paneled gable + 3 semicircular arches + brick piers!)
+  const portico = new THREE.Group();
+  portico.position.set(0, 0, 17.5);
+
+  // 4 red-brick supporting piers forming 3 deep entry bays
+  for (const px of [-7.5, -2.5, 2.5, 7.5]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(1.5, 10.6, 4.2), redBrickMat);
+    pier.position.set(px, 5.3, 0);
+    pier.castShadow = true;
+    portico.add(pier);
+  }
+
+  // Recessed dark glass entry wall behind the piers
+  const entryBack = new THREE.Mesh(new THREE.BoxGeometry(15.2, 10.2, 1.2), darkGlassMat);
+  entryBack.position.set(0, 5.1, -1.8);
+  portico.add(entryBack);
+
+  // 3 light-gray horizontal entrance canopies above the doors (Photo 1!)
+  for (const cxBay of [-5.0, 0, 5.0]) {
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.35, 2.6), lightPanelMat);
+    canopy.position.set(cxBay, 5.4, 1.1);
+    canopy.castShadow = true;
+    portico.add(canopy);
+  }
+
+  // Signature light-gray paneled upper gable attic with 3 semicircular arch cutouts (Photo 1!)
+  const atticShape = new THREE.Shape();
+  atticShape.moveTo(-8.4, 8.2);
+  atticShape.lineTo(-8.4, 13.0);
+  atticShape.lineTo(-3.6, 13.0);
+  atticShape.lineTo(0, 14.4); // gentle central triangular peak!
+  atticShape.lineTo(3.6, 13.0);
+  atticShape.lineTo(8.4, 13.0);
+  atticShape.lineTo(8.4, 8.2);
+  // Carve the 3 semicircular arches along the bottom edge (right -> center -> left)
+  atticShape.lineTo(7.1, 8.2);
+  atticShape.absarc(5.0, 8.2, 2.1, 0, Math.PI, false);
+  atticShape.lineTo(2.1, 8.2);
+  atticShape.absarc(0.0, 8.2, 2.1, 0, Math.PI, false);
+  atticShape.lineTo(-2.9, 8.2);
+  atticShape.absarc(-5.0, 8.2, 2.1, 0, Math.PI, false);
+  atticShape.closePath();
+
+  const atticGeom = new THREE.ExtrudeGeometry(atticShape, {
+    depth: 4.5,
+    bevelEnabled: false,
+    curveSegments: 16,
+  });
+  atticGeom.translate(0, 0, -2.25);
+  const atticMesh = new THREE.Mesh(atticGeom, lightPanelMat);
+  atticMesh.castShadow = true;
+  atticMesh.receiveShadow = true;
+  portico.add(atticMesh);
+
+  // Wide gray granite front staircase steps
+  for (let s = 0; s < 4; s++) {
+    const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(18.5 + s * 0.8, 0.35, 1.4), concreteMat);
+    stepMesh.position.set(0, 0.9 - s * 0.28, 2.8 + s * 0.9);
+    stepMesh.receiveShadow = true;
+    portico.add(stepMesh);
+  }
+
+  skk.add(portico);
+
+  // 5. Glowing LED Video Screen mounted to the right of the portico (Photo 1!)
+  const ledFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(7.2, 5.4, 0.65),
+    new THREE.MeshStandardMaterial({ color: 0x22272e, roughness: 0.5 }),
+  );
+  ledFrame.position.set(12.2, 9.6, 18.2);
+  skk.add(ledFrame);
+
+  const ledFace = new THREE.Mesh(new THREE.PlaneGeometry(6.7, 4.9), ledMat);
+  ledFace.position.set(12.2, 9.6, 18.56);
+  skk.add(ledFace);
+
+  group.add(skk);
+  return group;
+}
+
+/**
+ * Photo-accurate 3D model of Мэрия (Photo 2, Ленинградская ул., 46):
+ * Built DIRECTLY from its exact 37-vertex OSM diamond/rhombus polygon (x_loc -41..+41, z_loc -75..+33)!
+ * - Real diamond/rhombus red-brick main building extruded from OSM b.points
+ * - Two tall flanking central red-brick towers + TWIN GLASS GABLED ROOF LANTERN SKYLIGHTS on the front shoulders
+ * - Monumental light-limestone central portico on 2 white columns with triangular pediment,
+ *   Coat of Arms (герб Соснового Бора), Russian tricolor flag, panoramic glass hall,
+ *   and sweeping symmetrical double ceremonial staircases aligned exactly to OSM front vertices (z_loc +23..+33)!
+ */
+function buildCityHallMeria(b, sampler, meriaBrickMat, emissiveMaterials) {
+  const group = new THREE.Group();
+  const { cx, cz } = centroidAndRadius(b.points);
+  const baseY = sampler.getLandElevation(cx, cz);
+
+  const redBrickSolidMat = new THREE.MeshStandardMaterial({ color: 0xb0482e, roughness: 0.87 });
+  const limestoneMat = new THREE.MeshStandardMaterial({ color: 0xd8d3c8, roughness: 0.72 });
+  const whiteColMat = new THREE.MeshStandardMaterial({ color: 0xf4f3ef, roughness: 0.62 });
+  const graniteMat = new THREE.MeshStandardMaterial({ color: 0x7c7b78, roughness: 0.85 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x6f7379, roughness: 0.88 });
+  const metalFrameMat = new THREE.MeshStandardMaterial({ color: 0x9aa4ae, roughness: 0.4, metalness: 0.55 });
+  const glassHallMat = new THREE.MeshStandardMaterial({
+    color: 0x5c809c,
+    emissive: new THREE.Color(0xffda8c),
+    emissiveIntensity: 0.0,
+    roughness: 0.18,
+    metalness: 0.38,
+  });
+  const stairBannerMat = new THREE.MeshStandardMaterial({
+    map: createMeriaStairBannerTexture(),
+    roughness: 0.75,
+  });
+  const emblemMat = new THREE.MeshStandardMaterial({
+    map: createSosnovyBorEmblemTexture(),
+    roughness: 0.45,
+  });
+
+  emissiveMaterials.push({ mat: glassHallMat, sunset: 0.7, night: 1.65 });
+
+  // 1. EXACT REAL 37-VERTEX OSM RHOMBUS/DIAMOND BODY!
+  // Clip off only the thin protruding front stair fingers (z_loc > 22.5) by using the real footprint at 11.6m
+  const fx = -0.917;
+  const fz = 0.399;
+  const lxX = fz;
+  const lxZ = -fx;
+  const trimmedMainPts = b.points.map(([px, pz]) => {
+    const dx = px - cx;
+    const dz = pz - cz;
+    const xl = dx * lxX + dz * lxZ;
+    const zl = dx * fx + dz * fz;
+    // Pull the narrow OSM stair tips (z_loc > 22.5) back cleanly to the main facade plane (z_loc = 22.2)
+    // so our 3D portico & sweeping staircases sit cleanly without brick blocks covering the stairs!
+    if (zl > 22.4) {
+      const clampedZ = 22.2;
+      return [cx + xl * lxX + clampedZ * fx, cz + xl * lxZ + clampedZ * fz];
+    }
+    return [px, pz];
+  });
+
+  group.add(
+    createCustomBuildingMesh(trimmedMainPts, baseY, baseY - 3.5, 11.6, meriaBrickMat, roofMat, {
+      tileW: 16,
+      tileH: 11.6,
+      pitched: false,
+    }),
+  );
+
+  // 2. Front architectural ensemble aligned to exact OSM center & WSW front axis (-0.917, +0.399)
+  const front = new THREE.Group();
+  front.position.set(cx, baseY, cz);
+  front.rotation.y = Math.atan2(fx, fz);
+
+  // Two tall flanking red-brick central towers rising from the front shoulders of the rhombus (z_loc = 15..23)
+  for (const side of [-1, 1]) {
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(9.6, 15.8, 13.0), redBrickSolidMat);
+    tower.position.set(side * 11.8, 7.9, 16.8);
+    tower.castShadow = true;
+    tower.receiveShadow = true;
+    front.add(tower);
+
+    // Vertical corner glass slit window
+    const cornerWin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 8.5, 1.4), glassHallMat);
+    cornerWin.position.set(side * 16.2, 7.0, 22.8);
+    front.add(cornerWin);
+
+    // Iconic TWIN GLASS GABLED ROOF LANTERN SKYLIGHT on top of each tower (Photo 2!)
+    const lantern = new THREE.Group();
+    lantern.position.set(side * 8.4, 15.8, 18.6);
+
+    const lBox = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.2, 4.2), glassHallMat);
+    lBox.position.y = 1.1;
+    lantern.add(lBox);
+
+    const lRoof = new THREE.Mesh(new THREE.ConeGeometry(3.15, 2.8, 4), glassHallMat);
+    lRoof.rotation.y = Math.PI / 4;
+    lRoof.position.y = 3.6;
+    lantern.add(lRoof);
+
+    const lFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(4.35, 2.3, 4.35),
+      new THREE.MeshBasicMaterial({ color: 0x9aa4ae, wireframe: true }),
+    );
+    lFrame.position.y = 1.15;
+    lantern.add(lFrame);
+
+    front.add(lantern);
+
+    // Side ceremonial flagpoles
+    const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 13, 6), metalFrameMat);
+    sp.position.set(side * 33, 6.5, 17);
+    front.add(sp);
+  }
+
+  // Recessed central panoramic glass hall wall behind the columns (z_loc = 22.4)
+  const glassAtrium = new THREE.Mesh(new THREE.BoxGeometry(15.2, 13.5, 1.2), glassHallMat);
+  glassAtrium.position.set(-0.3, 6.8, 22.4);
+  front.add(glassAtrium);
+
+  // Monumental Light-Limestone Portico on 2 towering white columns + pediment + Coat of Arms + Flag (z_loc = 29.8)
+  const portico = new THREE.Group();
+  portico.position.set(-0.3, 0, 29.8);
+
+  for (const cxCol of [-6.4, 6.4]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.74, 11.2, 16), whiteColMat);
+    col.position.set(cxCol, 6.6, 0);
+    col.castShadow = true;
+    portico.add(col);
+  }
+
+  const pedShape = new THREE.Shape();
+  pedShape.moveTo(-7.5, 0);
+  pedShape.lineTo(7.5, 0);
+  pedShape.lineTo(7.5, 2.8);
+  pedShape.lineTo(0, 5.4);
+  pedShape.lineTo(-7.5, 2.8);
+  pedShape.closePath();
+
+  const pedGeom = new THREE.ExtrudeGeometry(pedShape, { depth: 3.2, bevelEnabled: false });
+  pedGeom.translate(0, 0, -1.6);
+  const pediment = new THREE.Mesh(pedGeom, limestoneMat);
+  pediment.position.set(0, 11.6, -0.5);
+  pediment.castShadow = true;
+  pediment.receiveShadow = true;
+  portico.add(pediment);
+
+  // Round Coat of Arms (герб Соснового Бора)
+  const emblem = new THREE.Mesh(new THREE.CircleGeometry(1.45, 20), emblemMat);
+  emblem.position.set(0, 14.3, 1.15);
+  portico.add(emblem);
+
+  // Russian tricolor flagpole
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5.2, 6), metalFrameMat);
+  pole.position.set(0, 19.4, 0);
+  portico.add(pole);
+
+  const flagCols = [0xffffff, 0x1c57a8, 0xd4352c];
+  for (let f = 0; f < 3; f++) {
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 0.52, 0.08),
+      new THREE.MeshLambertMaterial({ color: flagCols[f] }),
+    );
+    stripe.position.set(1.3, 21.6 - f * 0.52, 0);
+    portico.add(stripe);
+  }
+
+  // Central podium & sweeping symmetrical double ceremonial staircases matching OSM stair tips (z_loc 29..33.5)
+  const podium = new THREE.Mesh(new THREE.BoxGeometry(14.4, 4.6, 6.8), stairBannerMat);
+  podium.position.set(0, 2.3, -2.0);
+  podium.castShadow = true;
+  portico.add(podium);
+
+  for (const side of [-1, 1]) {
+    const rampShape = new THREE.Shape();
+    rampShape.moveTo(0, 0);
+    rampShape.lineTo(13.0, 0);
+    rampShape.lineTo(0, 4.9);
+    rampShape.closePath();
+
+    const rampGeom = new THREE.ExtrudeGeometry(rampShape, { depth: 3.4, bevelEnabled: false });
+    rampGeom.translate(0, 0, -1.7);
+    const ramp = new THREE.Mesh(rampGeom, stairBannerMat);
+    ramp.position.set(side * 7.2, 0.8, 0.0);
+    if (side < 0) ramp.scale.x = -1;
+    ramp.castShadow = true;
+    portico.add(ramp);
+  }
+
+  for (let s = 0; s < 4; s++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(41 + s * 1.2, 0.35, 1.4), graniteMat);
+    step.position.set(0, 1.0 - s * 0.28, 2.0 + s * 1.0);
+    step.receiveShadow = true;
+    portico.add(step);
+  }
+
+  front.add(portico);
+  group.add(front);
+  return group;
+}
+
+function buildCivicLandmarks(civicItems, sampler, civicMat, galaxyMat, glassOfficeMat, meriaBrickMat, emissiveMaterials) {
+  const group = new THREE.Group();
+  group.name = 'CivicLandmarks';
+
+  const flatRoofMat = new THREE.MeshStandardMaterial({ color: 0x767d85, roughness: 0.85 });
+  const whiteTrimMat = new THREE.MeshStandardMaterial({ color: 0xf1efe9, roughness: 0.75 });
+  const glassPyrMat = new THREE.MeshStandardMaterial({
+    color: 0x6ea0c2,
+    emissive: new THREE.Color(0xffd68a),
+    emissiveIntensity: 0.0,
+    roughness: 0.2,
+    metalness: 0.35,
+  });
+  emissiveMaterials.push({ mat: glassPyrMat, sunset: 0.55, night: 1.25 });
+
+  for (const item of civicItems) {
+    const b = item.building;
+    const kind = item.kind;
+    const { cx, cz, radius } = centroidAndRadius(b.points);
+    const baseY = sampler.getLandElevation(cx, cz);
+    const foundationY = baseY - 3.5;
+
+    if (kind === 'city_hall') {
+      group.add(buildCityHallMeria(b, sampler, meriaBrickMat, emissiveMaterials));
+    } else if (kind === 'skk_energetik') {
+      group.add(buildSkkEnergetik(b, sampler, emissiveMaterials));
+    } else if (kind === 'pyramid') {
+      const h = 6.5;
+      group.add(
+        createCustomBuildingMesh(b.points, baseY, foundationY, h, galaxyMat, flatRoofMat, {
+          tileW: 12,
+          tileH: 6.5,
+          pitched: false,
+        }),
+      );
+      const pyr = new THREE.Mesh(new THREE.ConeGeometry(Math.min(radius * 0.72, 14), 8.5, 4), glassPyrMat);
+      pyr.position.set(cx, baseY + h + 4.2, cz);
+      pyr.rotation.y = Math.PI / 4;
+      pyr.castShadow = true;
+      group.add(pyr);
+    } else if (kind === 'dk_stroitel') {
+      const h = 14.0;
+      group.add(
+        createCustomBuildingMesh(b.points, baseY, foundationY, h, civicMat, flatRoofMat, {
+          tileW: 14,
+          tileH: 14,
+          pitched: false,
+        }),
+      );
+      const flyTower = new THREE.Mesh(new THREE.BoxGeometry(22, 6.5, 16), whiteTrimMat);
+      flyTower.position.set(cx, baseY + h + 3.25, cz);
+      flyTower.castShadow = true;
+      group.add(flyTower);
+    } else if (kind === 'galaxy') {
+      const h = 12.0;
+      group.add(
+        createCustomBuildingMesh(b.points, baseY, foundationY, h, galaxyMat, flatRoofMat, {
+          tileW: 14,
+          tileH: 12,
+          pitched: false,
+        }),
+      );
+      const atrium = new THREE.Mesh(new THREE.CylinderGeometry(9, 10, 3.2, 16), glassPyrMat);
+      atrium.position.set(cx, baseY + h + 1.6, cz);
+      group.add(atrium);
+    } else {
+      const h = Math.max(12, b.height || 15);
+      group.add(
+        createCustomBuildingMesh(b.points, baseY, foundationY, h, glassOfficeMat, flatRoofMat, {
+          tileW: 12,
+          tileH: 12,
+          pitched: false,
+        }),
+      );
+    }
+  }
+
+  return group;
+}
+
+/**
+ * Photo-accurate Home Neighborhood around пр. Героев, 29, 29А, 31, 74 (matching Photos 1, 2, 3!):
+ * - Pale sand-beige silicate brick + flush glazed loggias + iconic projecting RED-BRICK STAIRWELL TOWERS!
+ * - Red-brick 1-story annex (Героев 29А / Ozon) right beside the courtyard wing!
+ * - Landscaped park boulders & benches along ул. Космонавтов side (Photo 2!) + street lamp posts!
+ */
+function buildGeroevHomeDistrict(
+  heroBrickList,
+  annex29AList,
+  geroev74List,
+  localRetailList,
+  geroevNeighborList,
+  sampler,
+  silicateBrickMat,
+  commercialMat,
+  robinMat,
+  emissiveMaterials,
+) {
+  const group = new THREE.Group();
+  group.name = 'GeroevHomeDistrict';
+
+  const flatRoofMat = new THREE.MeshStandardMaterial({ color: 0x8a8d91, roughness: 0.92 });
+  const modernRoofMat = new THREE.MeshStandardMaterial({ color: 0x4b535e, roughness: 0.8 });
+  const redBrickMat = new THREE.MeshStandardMaterial({ color: 0x9f452d, roughness: 0.88 });
+  const paleBrickMat = new THREE.MeshStandardMaterial({ color: 0xc5bbb0, roughness: 0.88 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xb7b2a9, roughness: 0.9 });
+  const darkRecessMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.95 });
+  const lampGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3cc,
+    emissive: new THREE.Color(0xffcf6b),
+    emissiveIntensity: 0.1,
+  });
+  emissiveMaterials.push({ mat: lampGlowMat, sunset: 1.4, night: 2.8 });
+
+  const detailMats = { redBrickMat, paleBrickMat, concreteMat, darkRecessMat, lampGlowMat };
+
+  // 1. Hero 9-story silicate brick houses: пр. Героев 29, 29А, 31 with iconic red-brick stairwell towers!
+  for (const b of heroBrickList) {
+    const { cx, cz } = centroidAndRadius(b.points);
+    const baseY = sampler.getLandElevation(cx, cz);
+    const h = b.height || 27.0;
+
+    group.add(
+      createCustomBuildingMesh(b.points, baseY, baseY - 3.5, h, silicateBrickMat, flatRoofMat, {
+        tileW: 16,
+        tileH: 12,
+        pitched: false,
+      }),
+    );
+
+    if (h >= 18) {
+      addGeroevStairwellTowers(group, b.points, baseY, h, detailMats);
+    }
+  }
+
+  // 2. Red-brick 1-story commercial annex (29А / Ozon seen in Photo 3!)
+  for (const b of annex29AList) {
+    const { cx, cz } = centroidAndRadius(b.points);
+    const baseY = sampler.getLandElevation(cx, cz);
+    const h = Math.max(4.5, Math.min(b.height || 5.2, 6.0));
+    group.add(
+      createCustomBuildingMesh(b.points, baseY, baseY - 3.0, h, redBrickMat, modernRoofMat, {
+        pitched: false,
+      }),
+    );
+  }
+
+  // 3. пр. Героев, 74 — reconstructed 2024 modern panoramic glass commercial center right across the street!
+  for (const b of geroev74List) {
+    const { cx, cz } = centroidAndRadius(b.points);
+    const baseY = sampler.getLandElevation(cx, cz);
+    const h = b.housenumber === '74' ? 10.5 : Math.min(b.height || 6.0, 7.0);
+
+    group.add(
+      createCustomBuildingMesh(b.points, baseY, baseY - 3.5, h, commercialMat, modernRoofMat, {
+        tileW: 14,
+        tileH: 10.5,
+        pitched: false,
+      }),
+    );
+
+    if (h >= 9) {
+      const hvac = new THREE.Mesh(new THREE.BoxGeometry(8.5, 1.9, 5.2), concreteMat);
+      hvac.position.set(cx, baseY + h + 0.95, cz);
+      hvac.castShadow = true;
+      group.add(hvac);
+    }
+  }
+
+  // 4. Nearby retail pavilions ("Робин Гуд", ТЦ "Крым", Героев 29Б)
+  for (const b of localRetailList) {
+    const { cx, cz } = centroidAndRadius(b.points);
+    const baseY = sampler.getLandElevation(cx, cz);
+    const h = Math.max(5.5, Math.min(b.height || 6.5, 10.0));
+    group.add(
+      createCustomBuildingMesh(b.points, baseY, baseY - 3.0, h, robinMat, modernRoofMat, {
+        tileW: 12,
+        tileH: h,
+        pitched: false,
+      }),
+    );
+  }
+
+  // 5. Surrounding Geroev avenue residential silicate-brick buildings (Героев 27, 26, 28, etc.)
+  for (const b of geroevNeighborList) {
+    if (!b.points || b.points.length < 3 || (b.holes && b.holes.length > 0)) continue;
+    const { cx, cz } = centroidAndRadius(b.points);
+    const baseY = sampler.getLandElevation(cx, cz);
+    const h = b.height || 15.0;
+    group.add(
+      createCustomBuildingMesh(b.points, baseY, baseY - 3.5, h, silicateBrickMat, flatRoofMat, {
+        tileW: 16,
+        tileH: 12,
+        pitched: false,
+      }),
+    );
+  }
+
+  // 6. Street lamp posts & granite boulders in the square beside Космонавтов (Photo 2!)
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b424b, metalness: 0.5, roughness: 0.5 });
+  const lampCoords = [
+    [-415, -1120], [-365, -1135], [-460, -1105], [-330, -1085],
+    [-425, -1035], [-375, -1025], [-485, -1130], [-440, -1155],
+  ];
+  for (const [lx, lz] of lampCoords) {
+    const ly = sampler.getLandElevation(lx, lz);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 6.2, 6), poleMat);
+    pole.position.set(lx, ly + 3.1, lz);
+    group.add(pole);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 8), lampGlowMat);
+    bulb.position.set(lx, ly + 6.3, lz);
+    group.add(bulb);
+  }
+
+  // Granite park boulders (signature Baltic landscaping in front of Героев 29 / ул. Космонавтов in Photo 2!)
+  const boulderMat = new THREE.MeshStandardMaterial({ color: 0x8f8a82, roughness: 0.92 });
+  const boulderCoords = [[-300, -1090, 2.2], [-294, -1096, 1.5], [-312, -1112, 1.8]];
+  for (const [bx, bz, br] of boulderCoords) {
+    const by = sampler.getLandElevation(bx, bz);
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(br, 1), boulderMat);
+    rock.scale.set(1.3, 0.65, 1.1);
+    rock.position.set(bx, by + br * 0.35, bz);
+    rock.castShadow = true;
+    group.add(rock);
+  }
+
+  return group;
+}
+
+/**
+ * Weathered wooden plank walkway texture for the Kovashi River suspension bridge.
+ */
+function createWoodDeckMaterial() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#b4a591';
+  ctx.fillRect(0, 0, 128, 512);
+  for (let y = 0; y < 512; y += 12) {
+    const sh = (hashSeed(y, 13) - 0.5) * 18;
+    ctx.fillStyle = `rgb(${178 + sh}, ${163 + sh}, ${144 + sh})`;
+    ctx.fillRect(0, y, 128, 10);
+    ctx.fillStyle = 'rgba(55, 45, 35, 0.35)';
+    ctx.fillRect(0, y + 10, 128, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 22);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+}
+
+/**
+ * Photo-accurate 75.1 m White Suspension Pedestrian Bridge over the Kovashi River to City Beach
+ * (exact OSM endpoints: (-881.3, 958.9) -> (-834.3, 900.3)):
+ * - Two white H-portal steel pylons on concrete riverbank abutments
+ * - Sweeping parabolic dark-steel main suspension cables + rear anchor back-stays
+ * - 22 pairs of slender vertical white suspender rods
+ * - White tubular steel truss railings (top/bottom chords + diagonal X/N struts + vertical balusters)
+ * - Gently arched wooden plank walkway deck + festive string lights glowing at Sunset & Night!
+ */
+function buildKovashiSuspensionBridge(sampler, emissiveMaterials) {
+  const ax = -881.3;
+  const az = 958.9;
+  const bx = -834.3;
+  const bz = 900.3;
+
+  const mx = (ax + bx) * 0.5;
+  const mz = (az + bz) * 0.5;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const span = Math.hypot(dx, dz); // ~75.1 m
+  const halfSpan = span * 0.5;
+
+  const yA = sampler.getLandElevation(ax, az);
+  const yB = sampler.getLandElevation(bx, bz);
+  const baseY = Math.max(yA, yB, 0.6);
+
+  const bridge = new THREE.Group();
+  bridge.name = 'KovashiSuspensionBridge';
+  bridge.position.set(mx, baseY, mz);
+  // Align local +X along A -> B
+  bridge.rotation.y = -Math.atan2(dz, dx);
+
+  const whiteSteelMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.42, metalness: 0.25 });
+  const darkCableMat = new THREE.MeshStandardMaterial({ color: 0x262b31, roughness: 0.5, metalness: 0.6 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xbcb8b0, roughness: 0.9 });
+  const woodDeckMat = createWoodDeckMaterial();
+  const garlandMat = new THREE.MeshStandardMaterial({
+    color: 0xfff4cc,
+    emissive: new THREE.Color(0xffcf6b),
+    emissiveIntensity: 0.15,
+  });
+  emissiveMaterials.push({ mat: garlandMat, sunset: 1.8, night: 3.6 });
+
+  const deckW = 2.7;
+  const halfW = deckW * 0.5;
+  const pylonX = halfSpan - 2.5;
+  const pylonH = 11.4;
+  const deckBaseY = 2.1;
+  const deckArch = 1.65;
+
+  const getDeckY = (x) => {
+    const u = Math.max(-1, Math.min(1, x / pylonX));
+    return deckBaseY + Math.cos(u * Math.PI * 0.5) * deckArch;
+  };
+
+  const getCableY = (x) => {
+    const u = Math.max(-1, Math.min(1, x / pylonX));
+    // Parabolic sag from pylon top (pylonH - 0.5) down to mid-span (deckBaseY + deckArch + 1.5)
+    const yMid = deckBaseY + deckArch + 1.55;
+    const yTop = pylonH - 0.45;
+    return yMid + (yTop - yMid) * u * u;
+  };
+
+  // 1. Two White H-Portal Pylons + Concrete Abutments + Anchor Blocks
+  for (const side of [-1, 1]) {
+    const px = side * pylonX;
+
+    // Concrete riverbank abutment pier
+    const abut = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.2, deckW + 1.6), concreteMat);
+    abut.position.set(px, 0.2, 0);
+    abut.castShadow = true;
+    abut.receiveShadow = true;
+    bridge.add(abut);
+
+    // Two vertical white steel pylon columns
+    for (const pz of [-halfW - 0.22, halfW + 0.22]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, pylonH, 0.45), whiteSteelMat);
+      col.position.set(px, pylonH * 0.5, pz);
+      col.castShadow = true;
+      bridge.add(col);
+    }
+
+    // Top horizontal portal crossbar + subtle upper cap
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.58, deckW + 0.9), whiteSteelMat);
+    topBar.position.set(px, pylonH - 0.35, 0);
+    topBar.castShadow = true;
+    bridge.add(topBar);
+
+    const midBar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, deckW + 0.8), whiteSteelMat);
+    midBar.position.set(px, pylonH - 2.1, 0);
+    bridge.add(midBar);
+
+    // Concrete anchor block behind pylon for rear back-stay cables
+    const anchorX = side * (pylonX + 9.5);
+    const anchor = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.4, deckW + 1.4), concreteMat);
+    anchor.position.set(anchorX, 0.0, 0);
+    bridge.add(anchor);
+  }
+
+  // 2. Gently Arched Wooden Plank Deck + White Steel Side Stringer Beams
+  const deckSegs = 28;
+  const segLen = (pylonX * 2 + 5.0) / deckSegs;
+  for (let i = 0; i < deckSegs; i++) {
+    const x0 = -(pylonX + 2.5) + i * segLen;
+    const x1 = x0 + segLen;
+    const xm = (x0 + x1) * 0.5;
+    const y0 = getDeckY(x0);
+    const y1 = getDeckY(x1);
+    const ym = (y0 + y1) * 0.5;
+    const tilt = Math.atan2(y1 - y0, segLen);
+    const trueLen = Math.hypot(segLen, y1 - y0) + 0.04;
+
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(trueLen, 0.22, deckW), woodDeckMat);
+    plank.position.set(xm, ym, 0);
+    plank.rotation.z = tilt;
+    plank.castShadow = true;
+    plank.receiveShadow = true;
+    bridge.add(plank);
+
+    // White tubular side edge beams & top handrails on both sides
+    for (const sz of [-halfW, halfW]) {
+      const botBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, trueLen, 6), whiteSteelMat);
+      botBeam.rotation.z = Math.PI / 2 + tilt;
+      botBeam.position.set(xm, ym + 0.05, sz);
+      bridge.add(botBeam);
+
+      const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, trueLen, 6), whiteSteelMat);
+      topRail.rotation.z = Math.PI / 2 + tilt;
+      topRail.position.set(xm, ym + 1.28, sz);
+      bridge.add(topRail);
+
+      // Diagonal white truss strut inside the railing bay (signature detail in user's photo!)
+      const diagLen = Math.hypot(segLen, 1.22);
+      const diagSign = i % 2 === 0 ? 1 : -1;
+      const diagAngle = Math.atan2(1.22 * diagSign, segLen);
+      const diag = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, diagLen, 5), whiteSteelMat);
+      diag.rotation.z = Math.PI / 2 + diagAngle + tilt;
+      diag.position.set(xm, ym + 0.66, sz);
+      bridge.add(diag);
+
+      // Vertical truss posts
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.28, 5), whiteSteelMat);
+      post.position.set(x0, y0 + 0.64, sz);
+      bridge.add(post);
+    }
+  }
+
+  // 3. Sweeping Parabolic Dark-Steel Main Suspension Cables + Rear Back-Stays + Vertical White Suspender Rods
+  for (const sz of [-halfW - 0.18, halfW + 0.18]) {
+    const cablePts = [];
+    // Rear anchor left -> left pylon top -> parabolic curve -> right pylon top -> rear anchor right
+    cablePts.push(new THREE.Vector3(-(pylonX + 9.5), 0.7, sz));
+    const samples = 26;
+    for (let i = 0; i <= samples; i++) {
+      const x = -pylonX + (i / samples) * (pylonX * 2);
+      cablePts.push(new THREE.Vector3(x, getCableY(x), sz));
+    }
+    cablePts.push(new THREE.Vector3(pylonX + 9.5, 0.7, sz));
+
+    const curve = new THREE.CatmullRomCurve3(cablePts);
+    const cableGeom = new THREE.TubeGeometry(curve, 64, 0.075, 6, false);
+    const cableMesh = new THREE.Mesh(cableGeom, darkCableMat);
+    cableMesh.castShadow = true;
+    bridge.add(cableMesh);
+
+    // 22 vertical slender white suspender rods + festive string light bulbs along the main span!
+    const numRods = 22;
+    for (let r = 1; r < numRods; r++) {
+      const x = -pylonX + (r / numRods) * (pylonX * 2);
+      const yDeck = getDeckY(x) + 1.2;
+      const yCab = getCableY(x);
+      const rodH = Math.max(0.2, yCab - yDeck);
+
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, rodH, 5), whiteSteelMat);
+      rod.position.set(x, yDeck + rodH * 0.5, sz);
+      bridge.add(rod);
+
+      // Steel clamp at cable attachment
+      const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.18), darkCableMat);
+      clamp.position.set(x, yCab, sz);
+      bridge.add(clamp);
+
+      // Delicate warm festive garland bulb suspended along cable (glows at sunset & night!)
+      if (r % 2 === 0) {
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), garlandMat);
+        bulb.position.set(x, yCab + 0.16, sz);
+        bridge.add(bulb);
+      }
+    }
+  }
+
+  return {
+    group: bridge,
+    label: { text: 'Подвесной мост (пляж)', x: Math.round(mx), z: Math.round(mz), kind: 'landmark', priority: 2 },
+  };
+}
+
+export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
+  const group = new THREE.Group();
+  group.name = 'DetailedLandmarks';
+
+  const genericBuildings = [];
+  const andersenList = [];
+  const kupinaList = [];
+  const churchList = [];
+  const stationList = [];
+  const heroBrickList = [];
+  const annex29AList = [];
+  const geroev74List = [];
+  const localRetailList = [];
+  const geroevNeighborList = [];
+  const civicItems = [];
+  const extraLabels = [];
+  const addedExtra = new Set();
+
+  const pushExtraLabel = (text, b) => {
+    if (addedExtra.has(text)) return;
+    addedExtra.add(text);
+    const { cx, cz } = centroidAndRadius(b.points);
+    extraLabels.push({ text, x: Math.round(cx), z: Math.round(cz), kind: 'landmark', priority: 2 });
+  };
+
+  for (const b of allBuildings) {
+    const lm = b.landmark;
+    const nm = (b.name || '').toLowerCase();
+    const st = (b.street || '').toLowerCase();
+    const hn = (b.housenumber || '').toLowerCase();
+
+    if (lm === 'andersengrad') {
+      andersenList.push(b);
+    } else if (lm === 'kupina_cathedral') {
+      kupinaList.push(b);
+    } else if (lm === 'church') {
+      churchList.push(b);
+    } else if (lm === 'station') {
+      stationList.push(b);
+    } else if (nm.includes('пирамида')) {
+      civicItems.push({ kind: 'pyramid', building: b });
+      pushExtraLabel('ТК «Пирамида»', b);
+    } else if (nm.includes('дк строитель')) {
+      civicItems.push({ kind: 'dk_stroitel', building: b });
+      pushExtraLabel('ДК «Строитель»', b);
+    } else if (nm === 'мэрия') {
+      civicItems.push({ kind: 'city_hall', building: b });
+      pushExtraLabel('Мэрия', b);
+    } else if (nm.includes('галактика')) {
+      civicItems.push({ kind: 'galaxy', building: b });
+      pushExtraLabel('ТРЦ «Галактика»', b);
+    } else if (nm.includes('энергетик')) {
+      civicItems.push({ kind: 'skk_energetik', building: b });
+      pushExtraLabel('СКК «Энергетик»', b);
+    } else if (nm.includes('офис титан') || nm.includes('внипиэт')) {
+      civicItems.push({ kind: 'office', building: b });
+    } else if (st.includes('героев') && hn === '29а' && (b.height || 0) <= 8) {
+      annex29AList.push(b);
+    } else if (lm === 'geroev_29' || (st.includes('героев') && (hn === '31' || hn === '29' || hn === '29а'))) {
+      heroBrickList.push(b);
+      if (hn === '31') pushExtraLabel('пр. Героев, 31', b);
+    } else if (lm === 'geroev_74') {
+      geroev74List.push(b);
+    } else if (
+      nm.includes('робин гуд') ||
+      nm.includes('крым') ||
+      (st.includes('героев') && (hn === '29 б' || hn === '76 с2' || hn === '76а'))
+    ) {
+      localRetailList.push(b);
+    } else if (
+      b.district === 'geroev' &&
+      (!b.holes || b.holes.length === 0) &&
+      (b.height || 0) >= 12
+    ) {
+      geroevNeighborList.push(b);
+    } else {
+      genericBuildings.push(b);
+    }
+  }
+
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xe3b24c,
+    roughness: 0.24,
+    metalness: 0.78,
+  });
+
+  const silicateBrickMat = createGeroevSilicateBrickMaterial();
+  const commercialMat = createModernCommercialMaterial('#c9a679', '#3b434d');
+  const robinMat = createModernCommercialMaterial('#c75a45', '#4c5661');
+  const galaxyMat = createModernCommercialMaterial('#3b78b8', '#333d4a');
+  const glassOfficeMat = createModernCommercialMaterial('#6fa3c7', '#2f3a47');
+  const civicMat = createCivicModernistMaterial('#ebe7de');
+  const meriaBrickMat = createMeriaBrickMaterial();
+  const redTileMat = createRedTileRoofMaterial();
+  const stationMat = createKalishcheStationMaterial();
+
+  const emissiveMaterials = [
+    { mat: silicateBrickMat, sunset: 0.55, night: 1.45 },
+    { mat: commercialMat, sunset: 0.7, night: 1.65 },
+    { mat: robinMat, sunset: 0.65, night: 1.5 },
+    { mat: galaxyMat, sunset: 0.75, night: 1.65 },
+    { mat: glassOfficeMat, sunset: 0.6, night: 1.35 },
+    { mat: civicMat, sunset: 0.5, night: 1.25 },
+    { mat: meriaBrickMat, sunset: 0.55, night: 1.35 },
+    { mat: stationMat, sunset: 0.6, night: 1.4 },
+  ];
+
+  for (const b of kupinaList) {
+    group.add(buildKupinaCathedral(b, sampler, goldMat, emissiveMaterials));
+  }
+  for (const b of churchList) {
+    group.add(buildTraditionalChurch(b, sampler, goldMat));
+  }
+  if (andersenList.length > 0) {
+    group.add(buildAndersengradComplex(andersenList, sampler, redTileMat, emissiveMaterials));
+  }
+  if (stationList.length > 0 || (platforms && platforms.length > 0)) {
+    group.add(buildStationsAndPlatforms(stationList, platforms, sampler, stationMat));
+  }
+  if (civicItems.length > 0) {
+    group.add(
+      buildCivicLandmarks(
+        civicItems,
+        sampler,
+        civicMat,
+        galaxyMat,
+        glassOfficeMat,
+        meriaBrickMat,
+        emissiveMaterials,
+      ),
+    );
+  }
+  if (
+    heroBrickList.length > 0 ||
+    annex29AList.length > 0 ||
+    geroev74List.length > 0 ||
+    localRetailList.length > 0 ||
+    geroevNeighborList.length > 0
+  ) {
+    group.add(
+      buildGeroevHomeDistrict(
+        heroBrickList,
+        annex29AList,
+        geroev74List,
+        localRetailList,
+        geroevNeighborList,
+        sampler,
+        silicateBrickMat,
+        commercialMat,
+        robinMat,
+        emissiveMaterials,
+      ),
+    );
+  }
+
+  // 7. Iconic White Suspension Pedestrian Bridge over the Kovashi River to City Beach!
+  const suspensionBridge = buildKovashiSuspensionBridge(sampler, emissiveMaterials);
+  group.add(suspensionBridge.group);
+  extraLabels.push(suspensionBridge.label);
+
+  return {
+    group,
+    genericBuildings,
+    extraLabels,
+    setTimeOfDay(tod) {
+      for (const entry of emissiveMaterials) {
+        if (tod === 'night') entry.mat.emissiveIntensity = entry.night;
+        else if (tod === 'sunset') entry.mat.emissiveIntensity = entry.sunset;
+        else entry.mat.emissiveIntensity = 0.0;
+      }
+    },
+  };
+}
