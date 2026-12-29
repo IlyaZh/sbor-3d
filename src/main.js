@@ -108,7 +108,75 @@ const infoCardEl = document.getElementById('building-info-card');
 const infoTitleEl = document.getElementById('info-title');
 const infoMetaEl = document.getElementById('info-meta');
 const infoCloseBtn = document.getElementById('info-close');
+const minimapWrapEl = document.getElementById('minimap-wrap');
 const minimapCanvas = document.getElementById('minimap-canvas');
+const btnOpenHud = document.getElementById('btn-open-hud');
+const btnCloseHud = document.getElementById('btn-close-hud');
+const btnMobileTour = document.getElementById('btn-mobile-tour');
+const btnToggleMinimap = document.getElementById('btn-toggle-minimap');
+const hudBackdropEl = document.getElementById('hud-backdrop');
+
+const isTouchDevice =
+  window.matchMedia('(pointer: coarse)').matches ||
+  'ontouchstart' in window ||
+  navigator.maxTouchPoints > 0;
+const isMobileViewport = () => window.innerWidth <= 768;
+
+if (isTouchDevice) {
+  document.body.classList.add('is-touch');
+}
+
+function setHudCollapsed(collapsed) {
+  document.body.classList.toggle('hud-collapsed', collapsed);
+  if (hudBackdropEl) {
+    hudBackdropEl.classList.toggle('hidden', collapsed || !isMobileViewport());
+  }
+}
+
+function setMinimapVisible(visible) {
+  if (minimapWrapEl) {
+    minimapWrapEl.classList.toggle('hidden', !visible);
+  }
+  if (btnToggleMinimap) {
+    btnToggleMinimap.classList.toggle('active', visible);
+  }
+  if (visible && isMobileViewport() && infoCardEl) {
+    infoCardEl.classList.add('hidden');
+  }
+}
+
+// On mobile start with collapsed HUD and hidden minimap so the 3D city fills the screen
+setHudCollapsed(isMobileViewport());
+setMinimapVisible(!isMobileViewport());
+
+if (btnOpenHud) {
+  btnOpenHud.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHudCollapsed(false);
+  });
+}
+
+if (btnCloseHud) {
+  btnCloseHud.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHudCollapsed(true);
+  });
+}
+
+if (hudBackdropEl) {
+  hudBackdropEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHudCollapsed(true);
+  });
+}
+
+if (btnToggleMinimap) {
+  btnToggleMinimap.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const currentlyHidden = minimapWrapEl && minimapWrapEl.classList.contains('hidden');
+    setMinimapVisible(Boolean(currentlyHidden));
+  });
+}
 
 // Renderer
 const renderer = new THREE.WebGLRenderer({
@@ -178,7 +246,7 @@ let labelsVisible = true;
 let labelNodes = [];
 
 let qualityMode = 'auto';
-let currentTierIndex = 2;
+let currentTierIndex = isMobileViewport() || isTouchDevice ? 1 : 2;
 let userEdgesOverride = null;
 let userShadowsOverride = null;
 let autoLowSeconds = 0;
@@ -223,6 +291,9 @@ function applyTimeOfDay(tod) {
     }
     if (cityHandles.lighthouse) {
       cityHandles.lighthouse.setTimeOfDay(tod);
+    }
+    if (cityHandles.kotlovan) {
+      cityHandles.kotlovan.setTimeOfDay(tod);
     }
   }
 
@@ -460,6 +531,9 @@ function showBuildingInfo(rec, refPos = camera.position) {
   lines.push(`До камеры: ${dist} м`);
   infoMetaEl.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
   infoCardEl.classList.remove('hidden');
+  if (isMobileViewport()) {
+    setMinimapVisible(false);
+  }
 }
 
 function flyToBuilding(rec) {
@@ -471,6 +545,9 @@ function flyToBuilding(rec) {
   controller.stopTour();
   controller.flyTo(targetPos, targetLook, 1.45);
   showBuildingInfo(rec, targetPos);
+  if (isMobileViewport()) {
+    setHudCollapsed(true);
+  }
 }
 
 if (infoCloseBtn) {
@@ -531,20 +608,32 @@ if (searchInputEl && searchResultsEl) {
   });
 }
 
-// Click any building on the canvas (in Orbit mode, short non-drag click) to inspect its address & height!
+// Click/tap any building on the canvas (in Orbit mode, short single-finger non-drag tap) to inspect!
 const raycaster = new THREE.Raycaster();
 const ndcPointer = new THREE.Vector2();
 let pointerDownPos = null;
+const activePointers = new Set();
 
 canvas.addEventListener('pointerdown', (e) => {
-  pointerDownPos = { x: e.clientX, y: e.clientY };
+  activePointers.add(e.pointerId);
+  if (activePointers.size === 1 && e.isPrimary) {
+    pointerDownPos = { x: e.clientX, y: e.clientY };
+  } else {
+    pointerDownPos = null;
+  }
+});
+
+canvas.addEventListener('pointercancel', (e) => {
+  activePointers.delete(e.pointerId);
+  pointerDownPos = null;
 });
 
 canvas.addEventListener('pointerup', (e) => {
-  if (!pointerDownPos || !cityHandles || controller.mode !== 'orbit') return;
+  activePointers.delete(e.pointerId);
+  if (!pointerDownPos || !e.isPrimary || !cityHandles || controller.mode !== 'orbit') return;
   const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
   pointerDownPos = null;
-  if (moveDist > 6) return;
+  if (moveDist > (isTouchDevice ? 12 : 6)) return;
 
   ndcPointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   ndcPointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -652,6 +741,7 @@ function initMinimap(data, bounds) {
 const _camDir = new THREE.Vector3();
 function updateMinimap() {
   if (!minimapCanvas || !minimapBaseCanvas || !cityHandles) return;
+  if (minimapWrapEl && minimapWrapEl.classList.contains('hidden')) return;
   const ctx = minimapCanvas.getContext('2d');
   const size = minimapCanvas.width;
   const b = cityHandles.bounds;
@@ -702,7 +792,12 @@ function updateModeUI(mode, isLocked) {
     modeBadgeEl.textContent = 'Обзор';
     modeBadgeEl.classList.add('orbit');
     btnToggleMode.textContent = 'Режим: Полёт (Tab)';
-    controlsHelpEl.innerHTML = `
+    controlsHelpEl.innerHTML = isTouchDevice
+      ? `
+      <div><strong>1 палец</strong> — вращение / тап по дому</div>
+      <div><strong>2 пальца</strong> — зум и панорама</div>
+    `
+      : `
       <div><kbd>ЛКМ</kbd> — вращение / клик по дому</div>
       <div><kbd>ПКМ</kbd> — панорама, <kbd>Колесо</kbd> — зум</div>
     `;
@@ -712,12 +807,17 @@ function updateModeUI(mode, isLocked) {
 }
 
 const controller = new CameraController(camera, canvas, {
+  initialMode: isTouchDevice || isMobileViewport() ? 'orbit' : 'fly',
   onModeChange: (mode, isLocked) => updateModeUI(mode, isLocked),
   onPointerLockChange: (isLocked) => updateModeUI(controller.mode, isLocked),
   onTourChange: (active) => {
     if (btnAutoTour) {
       btnAutoTour.classList.toggle('active', active);
       btnAutoTour.textContent = active ? 'Стоп тур' : 'Авто-тур';
+    }
+    if (btnMobileTour) {
+      btnMobileTour.classList.toggle('active', active);
+      btnMobileTour.textContent = active ? 'Стоп тур' : 'Авто-тур';
     }
   },
 });
@@ -731,6 +831,16 @@ if (btnAutoTour) {
   btnAutoTour.addEventListener('click', (e) => {
     e.stopPropagation();
     controller.toggleTour();
+    if (isMobileViewport() && controller.tourActive) {
+      setHudCollapsed(true);
+    }
+  });
+}
+
+if (btnMobileTour) {
+  btnMobileTour.addEventListener('click', (e) => {
+    e.stopPropagation();
+    controller.toggleTour();
   });
 }
 
@@ -739,6 +849,9 @@ presetButtons.forEach((btn) => {
     e.stopPropagation();
     controller.stopTour();
     controller.focusPreset(btn.dataset.preset);
+    if (isMobileViewport()) {
+      setHudCollapsed(true);
+    }
   });
 });
 
@@ -746,6 +859,9 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (hudBackdropEl && !document.body.classList.contains('hud-collapsed')) {
+    hudBackdropEl.classList.toggle('hidden', !isMobileViewport());
+  }
 });
 
 async function initCity() {

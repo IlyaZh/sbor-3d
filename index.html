@@ -2,7 +2,7 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Сосновый Бор — 3D-карта (OSM → WebGL)</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
@@ -35,10 +35,27 @@
       <div id="info-meta" class="info-meta"></div>
     </div>
 
+    <!-- Mobile / Compact Floating Top Bar (visible when HUD is collapsed) -->
+    <div id="mobile-topbar" class="mobile-topbar">
+      <button id="btn-open-hud" class="floating-pill primary" type="button" aria-label="Открыть меню">
+        <span class="pill-icon">☰</span>
+        <span>Меню</span>
+      </button>
+      <button id="btn-mobile-tour" class="floating-pill" type="button" aria-label="Авто-тур">
+        <span>Авто-тур</span>
+      </button>
+      <button id="btn-toggle-minimap" class="floating-pill" type="button" aria-label="Показать или скрыть карту">
+        <span>Карта</span>
+      </button>
+    </div>
+
+    <!-- Backdrop for mobile drawer -->
+    <div id="hud-backdrop" class="hud-backdrop hidden" aria-hidden="true"></div>
+
     <!-- Interactive Minimap Radar (bottom-right) -->
-    <div class="minimap-wrap" title="Кликните по карте для перелёта">
+    <div id="minimap-wrap" class="minimap-wrap" title="Кликните по карте для перелёта">
       <canvas id="minimap-canvas" width="152" height="152"></canvas>
-      <div class="minimap-label">Карта • клик для перелёта</div>
+      <div class="minimap-label">Карта • тап для перелёта</div>
     </div>
 
     <!-- Minimal HUD -->
@@ -48,7 +65,10 @@
           <h1 class="hud-title">Сосновый Бор</h1>
           <div class="hud-subtitle" id="scene-stats">OSM + DEM → Three.js</div>
         </div>
-        <span id="mode-badge" class="mode-badge">Полёт</span>
+        <div class="hud-header-right">
+          <span id="mode-badge" class="mode-badge">Полёт</span>
+          <button id="btn-close-hud" class="hud-collapse-btn" type="button" title="Свернуть меню" aria-label="Свернуть меню">×</button>
+        </div>
       </div>
 
       <!-- Search by address or landmark -->
@@ -136,6 +156,7 @@
           <button class="hud-btn compact" data-preset="center" type="button">Центр</button>
           <button class="hud-btn compact" data-preset="geroev" type="button">Героев 29/74</button>
           <button class="hud-btn compact" data-preset="andersengrad" type="button">Андерсенград</button>
+          <button class="hud-btn compact" data-preset="kotlovan" type="button">Белые пески</button>
           <button class="hud-btn compact" data-preset="cathedral" type="button">Собор</button>
           <button class="hud-btn compact" data-preset="meria" type="button">Мэрия</button>
           <button class="hud-btn compact" data-preset="skk" type="button">СКК Энергетик</button>

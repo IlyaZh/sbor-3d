@@ -276,6 +276,10 @@ export function buildAtmosphere(scene, cityHandles) {
           }
         });
       }
+      // Snowy Kotlovan ("Belye Peski" tubing hill in winter!)
+      if (cityHandles.kotlovan) {
+        cityHandles.kotlovan.setWinter(isWinter, currentTod);
+      }
     }
   }
 

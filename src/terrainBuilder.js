@@ -3,6 +3,108 @@ import * as THREE from 'three';
 const TERRAIN_VERTICAL_SCALE = 0.85;
 export const SEA_LEVEL_Y = 0.35;
 
+// Exact 23-vertex OSM polygon of Park "Belye Peski" (Kotlovan) crater opposite Andersengrad (OSM WAY 52640384, natural=sand)
+export const KOTLOVAN_RING = [
+  [-28.1, -126.4],
+  [-33.7, -121.0],
+  [-47.9, -102.4],
+  [-72.7, -52.7],
+  [-84.6, 3.7],
+  [-83.9, 21.1],
+  [-65.6, 23.3],
+  [-56.7, 32.8],
+  [-56.2, 44.1],
+  [-50.9, 51.0],
+  [-35.6, 51.7],
+  [-28.6, 29.5],
+  [-24.9, 6.2],
+  [-7.0, -0.5],
+  [4.1, -19.7],
+  [36.7, -27.9],
+  [29.6, -51.4],
+  [6.0, -48.1],
+  [3.6, -53.0],
+  [23.3, -59.6],
+  [24.6, -72.0],
+  [8.5, -119.3],
+];
+
+const KOTLOVAN_BBOX = { minX: -85, maxX: 37, minZ: -127, maxZ: 52 };
+
+function distToRingEdge(x, z, ring) {
+  let minSq = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const ax = ring[j][0];
+    const az = ring[j][1];
+    const bx = ring[i][0];
+    const bz = ring[i][1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const lenSq = dx * dx + dz * dz || 1e-12;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / lenSq));
+    const px = ax + t * dx;
+    const pz = az + t * dz;
+    const dSq = (x - px) * (x - px) + (z - pz) * (z - pz);
+    if (dSq < minSq) minSq = dSq;
+  }
+  return Math.sqrt(minSq);
+}
+
+/**
+ * Signed distance to the Kotlovan sand crater edge (negative inside, positive outside).
+ */
+export function signedDistToKotlovan(x, z) {
+  // Fast reject far from the park
+  if (
+    x < KOTLOVAN_BBOX.minX - 45 ||
+    x > KOTLOVAN_BBOX.maxX + 45 ||
+    z < KOTLOVAN_BBOX.minZ - 45 ||
+    z > KOTLOVAN_BBOX.maxZ + 45
+  ) {
+    return 999;
+  }
+  const d = distToRingEdge(x, z, KOTLOVAN_RING);
+  return pointInRing(x, z, KOTLOVAN_RING) ? -d : d;
+}
+
+export function isInsideKotlovan(x, z, margin = 0) {
+  return signedDistToKotlovan(x, z) <= margin;
+}
+
+/**
+ * Relief offset (in meters) for the deep white-sand Kotlovan crater & its surrounding pine-crested sand dunes.
+ * Strictly fades to 0 by 26m outside the OSM sand polygon so Solnechnaya St & nearby buildings are untouched.
+ */
+function kotlovanDeltaY(x, z) {
+  const sd = signedDistToKotlovan(x, z);
+  if (sd >= 26) return 0;
+
+  // Natural wind-sculpted dune undulations around the rim
+  const rimWave =
+    0.72 +
+    0.22 * Math.sin(x * 0.045 + z * 0.032) +
+    0.16 * Math.cos(x * 0.078 - z * 0.055);
+
+  if (sd < 0) {
+    // Inside the sand bowl: steep sandy slopes dropping ~11.5m into a clean white-quartz crater floor
+    const inward = -sd;
+    const slopeT = THREE.MathUtils.smoothstep(inward, 0, 34);
+    const bowlCurve = Math.pow(slopeT, 0.85);
+    const floorRipple =
+      (Math.sin(x * 0.08 + z * 0.06) * 0.35 + Math.cos(x * 0.13 - z * 0.09) * 0.22) *
+      THREE.MathUtils.smoothstep(inward, 4, 22);
+    // Slight raised lip right at sd = 0 smoothly matches the outer dune rim
+    const lipBoost = 1.9 * rimWave * (1 - THREE.MathUtils.smoothstep(inward, 0, 7.5));
+    return lipBoost - 12.2 * bowlCurve + floorRipple;
+  }
+
+  // Outside the sand bowl (0..26m): characteristic raised sandy dune rim (+2.4..3.5m) fading smoothly to 0
+  const rise = THREE.MathUtils.smoothstep(sd, 0, 6.5);
+  const fall = 1 - THREE.MathUtils.smoothstep(sd, 5.5, 25.5);
+  const rimProfile = (0.72 + 0.38 * rise) * fall;
+  return 2.65 * rimWave * rimProfile;
+}
+
 function pointInRing(x, z, ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -76,7 +178,7 @@ export class ElevationSampler {
     this.grid = smoothed;
   }
 
-  getElevation(x, z) {
+  getBaseElevation(x, z) {
     if (!this.hasDEM) return 0;
 
     const u = THREE.MathUtils.clamp((x - this.minX) / (this.maxX - this.minX), 0, 1);
@@ -99,6 +201,13 @@ export class ElevationSampler {
     const h0 = h00 + (h10 - h00) * tx;
     const h1 = h01 + (h11 - h01) * tx;
     return h0 + (h1 - h0) * tz;
+  }
+
+  getElevation(x, z) {
+    const base = this.getBaseElevation(x, z);
+    const delta = kotlovanDeltaY(x, z);
+    if (delta === 0) return base;
+    return Math.max(SEA_LEVEL_Y + 1.8, base + delta);
   }
 
   /** Land elevation clamped at or above waterline for buildings, trees, and roads. */
@@ -245,15 +354,47 @@ export function buildTerrain(data, sampler, bounds) {
   const geom = new THREE.PlaneGeometry(width, depth, segX, segZ);
   geom.rotateX(-Math.PI / 2);
 
+  // Exact grid cell range covering the Kotlovan crater (replaced seamlessly by a high-res 3D crater patch)
+  const cellW = width / segX;
+  const cellD = depth / segZ;
+  const cutC0 = Math.max(1, Math.floor((KOTLOVAN_BBOX.minX - 22 - minX) / cellW));
+  const cutC1 = Math.min(segX - 1, Math.ceil((KOTLOVAN_BBOX.maxX + 8 - minX) / cellW));
+  const cutR0 = Math.max(1, Math.floor((KOTLOVAN_BBOX.minZ - 26 - minZ) / cellD));
+  const cutR1 = Math.min(segZ - 1, Math.ceil((KOTLOVAN_BBOX.maxZ + 26 - minZ) / cellD));
+
   const pos = geom.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const wx = pos.getX(i) + centerX;
     const wz = pos.getZ(i) + centerZ;
-    const wy = sampler.getElevation(wx, wz);
+    // Use base DEM outside the high-res Kotlovan cutout so border vertices match seamlessly
+    const wy = sampler.getBaseElevation(wx, wz);
     pos.setY(i, wy);
   }
   pos.needsUpdate = true;
+
+  // Remove the coarse terrain triangles inside [cutC0..cutC1] x [cutR0..cutR1] so the deep 3D crater is never occluded
+  const origIdx = geom.index.array;
+  const filteredIdx = [];
+  for (let r = 0; r < segZ; r++) {
+    for (let c = 0; c < segX; c++) {
+      if (c >= cutC0 && c < cutC1 && r >= cutR0 && r < cutR1) continue;
+      const cellBase = (r * segX + c) * 6;
+      for (let k = 0; k < 6; k++) {
+        filteredIdx.push(origIdx[cellBase + k]);
+      }
+    }
+  }
+  geom.setIndex(filteredIdx);
   geom.computeVertexNormals();
+
+  const kotlovanCutRect = {
+    minX: minX + cutC0 * cellW,
+    maxX: minX + cutC1 * cellW,
+    minZ: minZ + cutR0 * cellD,
+    maxZ: minZ + cutR1 * cellD,
+    cellsX: cutC1 - cutC0,
+    cellsZ: cutR1 - cutR0,
+  };
 
   const groundTexture = createDrapedGroundTexture(data, bounds);
   const terrainMat = new THREE.MeshStandardMaterial({
@@ -279,7 +420,7 @@ export function buildTerrain(data, sampler, bounds) {
   skirtMesh.receiveShadow = false;
   group.add(skirtMesh);
 
-  return { group, terrainMesh, terrainMat, skirtMat };
+  return { group, terrainMesh, terrainMat, skirtMat, kotlovanCutRect };
 }
 
 /**
@@ -840,4 +981,301 @@ export function buildCoastalDunes(data, sampler) {
   }
 
   return group;
+}
+
+/**
+ * Crisp bright white quartz sand texture for Park "Belye Peski" (Kotlovan).
+ */
+function createWhiteQuartzSandTexture() {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+
+  const TAU = Math.PI * 2;
+  for (let y = 0; y < size; y++) {
+    const v = (y / size) * TAU;
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * TAU;
+      const ripple = Math.sin(u * 5 + Math.sin(v * 2) * 0.7) * 5 + Math.sin(u * 11 + v * 4) * 2.5;
+      const grain = (hash2D(x * 0.91, y * 1.37) - 0.5) * 12;
+      const val = ripple + grain;
+      const idx = (y * size + x) * 4;
+      d[idx] = Math.max(0, Math.min(255, Math.round(246 + val)));
+      d[idx + 1] = Math.max(0, Math.min(255, Math.round(241 + val * 0.95)));
+      d[idx + 2] = Math.max(0, Math.min(255, Math.round(229 + val * 0.9)));
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Build the iconic Park "Belye Peski" (Kotlovan) deep white-quartz sand crater opposite Andersengrad,
+ * stitched seamlessly into the DEM terrain cutout with pine-crested sand rims and a wooden viewing deck.
+ */
+export function buildKotlovan(data, sampler, cutRect) {
+  if (!cutRect) return null;
+  const group = new THREE.Group();
+  group.name = 'ParkBelyePeskiKotlovan';
+
+  const { minX, maxX, minZ, maxZ, cellsX, cellsZ } = cutRect;
+  const width = maxX - minX;
+  const depth = maxZ - minZ;
+  const centerX = (minX + maxX) * 0.5;
+  const centerZ = (minZ + maxZ) * 0.5;
+
+  // Subdivide each removed coarse DEM cell into 24x24 fine cells (~2.2m resolution!) so borders stitch with 0 gaps
+  const sub = 24;
+  const cols = cellsX * sub;
+  const rows = cellsZ * sub;
+  const cellW = width / cellsX;
+  const cellD = depth / cellsZ;
+
+  // Precompute the exact coarse DEM corner heights along the cutout boundary for watertight linear stitching
+  const coarseElev = (cx, rz) => sampler.getBaseElevation(minX + cx * cellW, minZ + rz * cellD);
+
+  const geom = new THREE.PlaneGeometry(width, depth, cols, rows);
+  geom.rotateX(-Math.PI / 2);
+
+  const pos = geom.attributes.position;
+  const uv = geom.attributes.uv;
+  const colors = new Float32Array(pos.count * 3);
+
+  const quartzBright = new THREE.Color(0xfcf9f2);
+  const quartzSlope = new THREE.Color(0xf3ead8);
+  const quartzDeep = new THREE.Color(0xe5dbc8);
+  const rimSandGrass = new THREE.Color(0xc9be9a);
+  const parkGreen = new THREE.Color(0x92b885);
+  const forestGreen = new THREE.Color(0x7ba374);
+  const tmpCol = new THREE.Color();
+
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const i = r * (cols + 1) + c;
+      const wx = pos.getX(i) + centerX;
+      const wz = pos.getZ(i) + centerZ;
+
+      // Exact linearly-interpolated height of the surrounding coarse terrain edge
+      const gx = Math.min(cellsX - 1, Math.floor(c / sub));
+      const gz = Math.min(cellsZ - 1, Math.floor(r / sub));
+      const fx = (c - gx * sub) / sub;
+      const fz = (r - gz * sub) / sub;
+      const h00 = coarseElev(gx, gz);
+      const h10 = coarseElev(gx + 1, gz);
+      const h01 = coarseElev(gx, gz + 1);
+      const h11 = coarseElev(gx + 1, gz + 1);
+      const stitchedBaseY =
+        (h00 + (h10 - h00) * fx) * (1 - fz) + (h01 + (h11 - h01) * fx) * fz;
+
+      // Fade any relief smoothly to exact stitchedBaseY within 3 fine cells of the cutout perimeter
+      const borderCells = Math.min(c, cols - c, r, rows - r);
+      const borderFade = THREE.MathUtils.smoothstep(borderCells, 0, 4);
+
+      const sd = signedDistToKotlovan(wx, wz);
+      const targetY = sampler.getElevation(wx, wz);
+      const wy = stitchedBaseY + (targetY - stitchedBaseY) * borderFade;
+
+      pos.setY(i, wy);
+      uv.setXY(i, wx / 12.0, wz / 12.0);
+
+      // Natural coloration: bright white quartz sand inside crater -> sandy pine rim -> park green outside
+      if (sd < 0) {
+        const inward = -sd;
+        const depthT = THREE.MathUtils.clamp(inward / 32, 0, 1);
+        // Bright sunlit white sand across the floor & slopes, slight warm shadow tint at steep mid-slope
+        tmpCol.copy(quartzSlope).lerp(quartzBright, THREE.MathUtils.smoothstep(inward, 3, 20));
+        if (inward > 22) {
+          tmpCol.lerp(quartzDeep, 0.14 * (1 - depthT * 0.4));
+        }
+      } else if (sd < 6.5) {
+        const t = THREE.MathUtils.smoothstep(sd, 0, 6.5);
+        tmpCol.copy(quartzSlope).lerp(rimSandGrass, t);
+      } else if (sd < 19) {
+        const t = THREE.MathUtils.smoothstep(sd, 6.5, 19);
+        tmpCol.copy(rimSandGrass).lerp(parkGreen, t);
+      } else {
+        const forestMix = 0.25 + 0.35 * hash2D(Math.floor(wx / 18), Math.floor(wz / 18));
+        tmpCol.copy(parkGreen).lerp(forestGreen, forestMix * borderFade);
+      }
+
+      colors[i * 3] = tmpCol.r;
+      colors[i * 3 + 1] = tmpCol.g;
+      colors[i * 3 + 2] = tmpCol.b;
+    }
+  }
+
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  pos.needsUpdate = true;
+  geom.computeVertexNormals();
+
+  const sandTex = createWhiteQuartzSandTexture();
+  const craterMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: sandTex,
+    vertexColors: true,
+    roughness: 0.93,
+    metalness: 0.0,
+  });
+
+  const craterMesh = new THREE.Mesh(geom, craterMat);
+  craterMesh.position.set(centerX, 0, centerZ);
+  craterMesh.receiveShadow = true;
+  group.add(craterMesh);
+
+  // Iconic ship-mast pines crowning the sandy rim around the Kotlovan (never inside the white sand!)
+  const rimPines = [];
+  for (let gx = minX + 6; gx <= maxX - 6; gx += 7.5) {
+    for (let gz = minZ + 6; gz <= maxZ - 6; gz += 7.5) {
+      const r1 = hash2D(gx * 0.41 + 11, gz * 0.37);
+      const r2 = hash2D(gz * 0.53, gx * 0.29 + 7);
+      const wx = gx + (r1 - 0.5) * 6.0;
+      const wz = gz + (r2 - 0.5) * 6.0;
+      const sd = signedDistToKotlovan(wx, wz);
+
+      // Dense ring of tall pines hugging the sandy rim (sd in 2.5..24m), keep viewing deck area open
+      if (sd < 2.8 || sd > 24) continue;
+      if (wx > 20 && wx < 52 && wz > -48 && wz < -10) continue; // keep eastern overlook clear
+      const prob = sd < 11 ? 0.55 : 0.72;
+      if (hash2D(wx * 0.71, wz * 0.63) < prob) continue;
+
+      rimPines.push({
+        x: wx,
+        y: sampler.getElevation(wx, wz),
+        z: wz,
+        s: 0.9 + r1 * 0.65,
+        rot: r2 * Math.PI * 2,
+        colPick: hash2D(wx * 0.33, wz * 0.89),
+      });
+    }
+  }
+
+  let pineCrownMat = null;
+  if (rimPines.length > 0) {
+    const trunkGeom = new THREE.CylinderGeometry(0.22, 0.38, 6.2, 5);
+    trunkGeom.translate(0, 3.1, 0);
+    const trunkInst = new THREE.InstancedMesh(
+      trunkGeom,
+      new THREE.MeshLambertMaterial({ color: 0x8a5d3b }),
+      rimPines.length,
+    );
+
+    const crownGeom = new THREE.ConeGeometry(2.6, 6.8, 7);
+    crownGeom.translate(0, 8.8, 0);
+    pineCrownMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const crownInst = new THREE.InstancedMesh(crownGeom, pineCrownMat, rimPines.length);
+    crownInst.castShadow = true;
+
+    const pineCols = [
+      new THREE.Color(0x366242),
+      new THREE.Color(0x44744c),
+      new THREE.Color(0x528255),
+    ];
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < rimPines.length; i++) {
+      const p = rimPines[i];
+      dummy.position.set(p.x, p.y - 0.25, p.z);
+      dummy.rotation.set(0, p.rot, 0);
+      dummy.scale.set(p.s, p.s * 1.15, p.s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+      crownInst.setMatrixAt(i, dummy.matrix);
+      crownInst.setColorAt(i, pineCols[Math.floor(p.colPick * pineCols.length) % pineCols.length]);
+    }
+    trunkInst.instanceMatrix.needsUpdate = true;
+    crownInst.instanceMatrix.needsUpdate = true;
+    if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+    group.add(trunkInst, crownInst);
+  }
+
+  // Wooden park viewing deck, benches & warm park lamps on the eastern rim facing Andersengrad / Solnechnaya St
+  const deckGroup = new THREE.Group();
+  const deckX = 35.5;
+  const deckZ = -29.0;
+  const deckY = sampler.getElevation(deckX, deckZ);
+  deckGroup.position.set(deckX, deckY + 0.15, deckZ);
+  deckGroup.rotation.y = 0.28;
+
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0xb8966f, roughness: 0.88 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x3f4752, roughness: 0.65, metalness: 0.25 });
+
+  // Deck platform with stilts into the rim slope
+  const deckTop = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.35, 16.0), woodMat);
+  deckTop.castShadow = true;
+  deckTop.receiveShadow = true;
+  deckGroup.add(deckTop);
+
+  for (const sx of [-2.8, 2.8]) {
+    for (const sz of [-7.2, 0, 7.2]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.2, 0.28), railMat);
+      post.position.set(sx, -1.6, sz);
+      deckGroup.add(post);
+    }
+  }
+
+  // Crater-side safety railing (west edge looking down into the white sand pit)
+  const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 16.0), woodMat);
+  topRail.position.set(-3.1, 1.05, 0);
+  deckGroup.add(topRail);
+  for (let sz = -7.5; sz <= 7.5; sz += 2.5) {
+    const baluster = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.05, 0.1), railMat);
+    baluster.position.set(-3.1, 0.55, sz);
+    deckGroup.add(baluster);
+  }
+
+  // Park benches along the overlook
+  for (const bz of [-4.6, 0.5, 5.2]) {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 2.2), woodMat);
+    seat.position.set(1.2, 0.52, bz);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.48, 2.2), woodMat);
+    back.position.set(1.52, 0.78, bz);
+    deckGroup.add(seat, back);
+  }
+
+  // Warm park lamps (glow softly at night)
+  const lampHeadMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3d4,
+    emissive: 0xffc966,
+    emissiveIntensity: 0.4,
+    roughness: 0.3,
+  });
+  for (const lz of [-7.2, 7.2]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.8, 6), railMat);
+    pole.position.set(2.6, 1.9, lz);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), lampHeadMat);
+    head.position.set(2.6, 3.9, lz);
+    deckGroup.add(pole, head);
+  }
+
+  group.add(deckGroup);
+
+  return {
+    group,
+    craterMat,
+    sandTex,
+    pineCrownMat,
+    setTimeOfDay(tod) {
+      lampHeadMat.emissiveIntensity = tod === 'night' ? 2.8 : tod === 'sunset' ? 1.4 : 0.35;
+    },
+    setWinter(isWinter, tod) {
+      craterMat.map = isWinter ? null : sandTex;
+      craterMat.color.setHex(isWinter ? 0xedf4fb : 0xffffff);
+      craterMat.vertexColors = !isWinter;
+      craterMat.emissive = new THREE.Color(isWinter ? 0x263547 : 0x000000);
+      craterMat.emissiveIntensity = isWinter ? (tod === 'night' ? 0.14 : 0.28) : 0;
+      craterMat.needsUpdate = true;
+      if (pineCrownMat) {
+        pineCrownMat.color.setHex(isWinter ? 0xd9e8e4 : 0xffffff);
+      }
+    },
+  };
 }

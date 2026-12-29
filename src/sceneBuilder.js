@@ -4,6 +4,8 @@ import {
   buildTerrain,
   buildAnimatedWater,
   buildCoastalDunes,
+  buildKotlovan,
+  isInsideKotlovan,
   ElevationSampler,
   SEA_LEVEL_Y,
 } from './terrainBuilder.js';
@@ -1164,7 +1166,7 @@ function buildPineTrees(forests, buildings, roads, water, sampler) {
         const cellKey = `${Math.floor(x / minCell)},${Math.floor(z / minCell)}`;
         if (occupiedCells.has(cellKey)) continue;
         if (!pointInPolygonWithHoles(x, z, poly)) continue;
-        if (isBlocked(x, z) || isInWater(x, z)) continue;
+        if (isBlocked(x, z) || isInWater(x, z) || isInsideKotlovan(x, z, 6)) continue;
 
         occupiedCells.add(cellKey);
         const rScale = hashSeed(x * 0.37, z * 0.29);
@@ -1388,6 +1390,10 @@ export function buildCityScene(scene, data) {
   const coastalDunes = buildCoastalDunes(data, sampler);
   cityGroup.add(coastalDunes);
 
+  // 1c. High-res sculpted 3D Park "Belye Peski" (Kotlovan) crater opposite Andersengrad
+  const kotlovan = buildKotlovan(data, sampler, terrain.kotlovanCutRect);
+  if (kotlovan) cityGroup.add(kotlovan.group);
+
   // 2. Animated water (Gulf of Finland + Kovashi River)
   const water = buildAnimatedWater(data, sampler);
   if (water) cityGroup.add(water.group);
@@ -1432,14 +1438,17 @@ export function buildCityScene(scene, data) {
 
   scene.add(cityGroup);
 
-  // Prepare 3D labels (adding lighthouse + extra civic landmarks & Geroev 31)
+  // Prepare 3D labels (adding lighthouse + Kotlovan + extra civic landmarks & Geroev 31)
   const labels = [
     ...(data.labels || []),
     ...(landmarks.extraLabels || []),
+    { text: 'Белые пески (Котлован)', x: -25, z: -38, kind: 'landmark', priority: 1 },
     { text: 'Маяк на пирсе', x: LIGHTHOUSE_POS.x, z: LIGHTHOUSE_POS.z, kind: 'landmark', priority: 1 },
   ].map((l) => ({
     ...l,
-    y: sampler.getLandElevation(l.x, l.z) + (l.kind === 'landmark' ? 40 : l.kind === 'street' ? 18 : 28),
+    y:
+      Math.max(sampler.getBaseElevation(l.x, l.z), sampler.getLandElevation(l.x, l.z)) +
+      (l.kind === 'landmark' ? 40 : l.kind === 'street' ? 18 : 28),
   }));
 
   return {
@@ -1448,6 +1457,7 @@ export function buildCityScene(scene, data) {
     sampler,
     terrain,
     coastalDunes,
+    kotlovan,
     water,
     archetypeSuite: buildings.archetypeSuite,
     roofMat: buildings.roofMat,

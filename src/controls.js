@@ -15,6 +15,10 @@ export const CAMERA_PRESETS = {
     pos: new THREE.Vector3(166, 28, 58),
     lookAt: new THREE.Vector3(208, 10, 26),
   },
+  kotlovan: {
+    pos: new THREE.Vector3(64, 54, 42),
+    lookAt: new THREE.Vector3(-28, 9, -38),
+  },
   cathedral: {
     pos: new THREE.Vector3(-169, 20, -718),
     lookAt: new THREE.Vector3(-169, 19, -796),
@@ -56,6 +60,7 @@ const TOUR_SEQUENCE = [
   'meria',
   'skk',
   'andersengrad',
+  'kotlovan',
   'bridge',
   'lighthouse',
   'kalishche',
@@ -78,8 +83,9 @@ export class CameraController {
     this.onPointerLockChange = callbacks.onPointerLockChange || (() => {});
     this.onTourChange = callbacks.onTourChange || (() => {});
     this.getGroundY = () => 0;
+    const initialMode = callbacks.initialMode === 'orbit' ? 'orbit' : 'fly';
 
-    this.mode = 'fly';
+    this.mode = initialMode;
     this.keys = new Set();
     this.velocity = new THREE.Vector3();
 
@@ -104,6 +110,10 @@ export class CameraController {
     this.orbitControls.minDistance = 16;
     this.orbitControls.maxDistance = 6500;
     this.orbitControls.screenSpacePanning = false;
+    this.orbitControls.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     this.orbitControls.enabled = false;
     this.orbitControls.addEventListener('start', () => {
       this.stopTour();
@@ -119,7 +129,7 @@ export class CameraController {
 
     this._bindEvents();
     this.focusViewImmediate(DEFAULT_CAMERA_POS, DEFAULT_CAMERA_LOOK_AT);
-    this.setMode('fly');
+    this.setMode(initialMode);
   }
 
   setElevationProvider(fn) {
