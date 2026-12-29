@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Сосновый Бор — 3D-карта (OSM → WebGL)</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene-canvas"></canvas>
+
+    <!-- 3D Projected Landmarks & Street Labels -->
+    <div id="labels-layer" class="labels-layer" aria-hidden="true"></div>
+
+    <!-- Loading overlay -->
+    <div id="loading-overlay" class="loading-overlay">
+      <div class="loading-card">
+        <div class="spinner"></div>
+        <div id="loading-text">Загрузка геометрии Соснового Бора...</div>
+      </div>
+    </div>
+
+    <!-- Pointer lock hint in Fly mode -->
+    <div id="crosshair" class="crosshair hidden" aria-hidden="true"></div>
+    <div id="fly-prompt" class="fly-prompt hidden">
+      Кликните по экрану для управления мышью • <strong>Esc</strong> — освободить курсор
+    </div>
+
+    <!-- Building Info Card (top-right on search or click in Orbit mode) -->
+    <div id="building-info-card" class="info-card hidden">
+      <div class="info-header">
+        <div id="info-title" class="info-title">Здание</div>
+        <button id="info-close" class="info-close" type="button" aria-label="Закрыть">×</button>
+      </div>
+      <div id="info-meta" class="info-meta"></div>
+    </div>
+
+    <!-- Interactive Minimap Radar (bottom-right) -->
+    <div class="minimap-wrap" title="Кликните по карте для перелёта">
+      <canvas id="minimap-canvas" width="152" height="152"></canvas>
+      <div class="minimap-label">Карта • клик для перелёта</div>
+    </div>
+
+    <!-- Minimal HUD -->
+    <aside id="hud" class="hud">
+      <div class="hud-header">
+        <div>
+          <h1 class="hud-title">Сосновый Бор</h1>
+          <div class="hud-subtitle" id="scene-stats">OSM + DEM → Three.js</div>
+        </div>
+        <span id="mode-badge" class="mode-badge">Полёт</span>
+      </div>
+
+      <!-- Search by address or landmark -->
+      <div class="search-box">
+        <input
+          id="search-input"
+          class="search-input"
+          type="text"
+          placeholder="Поиск: Героев 29, Солнечная 19..."
+          autocomplete="off"
+        />
+        <div id="search-results" class="search-results hidden"></div>
+      </div>
+
+      <div class="hud-metrics">
+        <div class="metric">
+          <span class="metric-label">FPS</span>
+          <span id="fps-value" class="metric-value">--</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Высота</span>
+          <span id="alt-value" class="metric-value">100 м</span>
+        </div>
+      </div>
+
+      <div class="hud-section">
+        <div class="quality-header">
+          <span class="metric-label">Время и сезон</span>
+        </div>
+        <div class="time-pills" role="group" aria-label="Время суток">
+          <button type="button" class="q-pill active" data-time="day">День</button>
+          <button type="button" class="q-pill" data-time="sunset">Закат</button>
+          <button type="button" class="q-pill" data-time="night">Ночь</button>
+        </div>
+        <div class="time-pills" role="group" aria-label="Сезон и погода">
+          <button type="button" class="q-pill active" data-season="summer">Лето</button>
+          <button type="button" class="q-pill" data-season="winter">Зима</button>
+          <button type="button" class="q-pill" data-season="snow">Снег</button>
+        </div>
+      </div>
+
+      <div class="hud-section">
+        <div class="quality-header">
+          <span class="metric-label">Качество</span>
+          <span id="quality-status" class="quality-status">Авто → Высокое</span>
+        </div>
+        <div class="quality-pills" role="group" aria-label="Качество графики">
+          <button type="button" class="q-pill active" data-quality="auto">Авто</button>
+          <button type="button" class="q-pill" data-quality="high">Макс</button>
+          <button type="button" class="q-pill" data-quality="medium">Сред</button>
+          <button type="button" class="q-pill" data-quality="low">Мин</button>
+        </div>
+        <div class="quality-toggles">
+          <label class="toggle-chip">
+            <input type="checkbox" id="toggle-shadows" checked />
+            <span>Тени</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="toggle-edges" checked />
+            <span>Контуры</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="toggle-labels" checked />
+            <span>Метки</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="hud-controls-help" id="controls-help">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — полёт, <kbd>Shift</kbd> — ×3</div>
+        <div><kbd>Space</kbd>/<kbd>E</kbd> — вверх, <kbd>Ctrl</kbd>/<kbd>Q</kbd> — вниз</div>
+        <div><kbd>Tab</kbd> — смена режима камеры</div>
+      </div>
+
+      <div class="hud-actions">
+        <div class="hud-top-actions">
+          <button id="btn-toggle-mode" class="hud-btn primary" type="button">
+            Режим: Обзор (Tab)
+          </button>
+          <button id="btn-auto-tour" class="hud-btn tour-btn" type="button">
+            Авто-тур
+          </button>
+        </div>
+        <div class="preset-grid">
+          <button class="hud-btn compact" data-preset="center" type="button">Центр</button>
+          <button class="hud-btn compact" data-preset="geroev" type="button">Героев 29/74</button>
+          <button class="hud-btn compact" data-preset="andersengrad" type="button">Андерсенград</button>
+          <button class="hud-btn compact" data-preset="cathedral" type="button">Собор</button>
+          <button class="hud-btn compact" data-preset="meria" type="button">Мэрия</button>
+          <button class="hud-btn compact" data-preset="skk" type="button">СКК Энергетик</button>
+          <button class="hud-btn compact" data-preset="civic" type="button">ДК / Галактика</button>
+          <button class="hud-btn compact" data-preset="kalishche" type="button">Калище</button>
+          <button class="hud-btn compact" data-preset="bridge" type="button">Мост на пляж</button>
+          <button class="hud-btn compact" data-preset="lighthouse" type="button">Маяк</button>
+          <button class="hud-btn compact" data-preset="laes" type="button">ЛАЭС</button>
+        </div>
+      </div>
+    </aside>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
