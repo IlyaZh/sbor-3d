@@ -126,7 +126,8 @@ function createCustomBuildingMesh(
       a[0], foundationY, a[1], a[0], topY, a[1], c[0], topY, c[1],
     );
     for (let k = 0; k < 6; k++) wallNorm.push(nx, 0, nz);
-    wallUv.push(u0, v0, u1, v1, u1, v0, u0, v0, u0, v1, u1, v1);
+    // Exterior viewer sees c on the left and a on the right -> map u0 to c and u1 to a so text reads left-to-right!
+    wallUv.push(u1, v0, u0, v1, u0, v0, u1, v0, u1, v1, u0, v1);
   }
 
   const group = new THREE.Group();
