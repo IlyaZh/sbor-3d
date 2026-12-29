@@ -72,37 +72,41 @@ export function isInsideKotlovan(x, z, margin = 0) {
 }
 
 /**
- * Relief offset (in meters) for the deep white-sand Kotlovan crater & its surrounding pine-crested sand dunes.
+ * Relief offset (in meters) for Park "Belye Peski" (Kotlovan):
+ * Verified against Terrarium z=13 DEM (Solnechnaya St / Andersengrad ~16-19m, dune rim 24-26m, bowl floor ~18m):
+ * It is a tall natural sand dune hill (+7.5..9.5m ABOVE surrounding streets — you climb UP to enter!)
+ * with a deep white-quartz sand crater hollowed out inside its top (~8m drop from rim crest to sand floor).
  * Strictly fades to 0 by 26m outside the OSM sand polygon so Solnechnaya St & nearby buildings are untouched.
  */
 function kotlovanDeltaY(x, z) {
   const sd = signedDistToKotlovan(x, z);
   if (sd >= 26) return 0;
 
-  // Natural wind-sculpted dune undulations around the rim
+  // Natural wind-sculpted dune undulations around the high rim (slightly taller on NW & S crests per Terrarium DEM)
+  const northWestBoost = THREE.MathUtils.clamp((-x - z) / 260, -0.1, 0.25);
   const rimWave =
-    0.72 +
-    0.22 * Math.sin(x * 0.045 + z * 0.032) +
-    0.16 * Math.cos(x * 0.078 - z * 0.055);
+    0.92 +
+    northWestBoost +
+    0.16 * Math.sin(x * 0.045 + z * 0.032) +
+    0.12 * Math.cos(x * 0.078 - z * 0.055);
+  const rimHeight = 8.2 * rimWave; // ~7.5..10m tall sand dune ridge above street level!
 
   if (sd < 0) {
-    // Inside the sand bowl: steep sandy slopes dropping ~11.5m into a clean white-quartz crater floor
+    // Inside the elevated dune crater: steep white-sand slopes drop ~7.5-9m from the high rim down to the bowl floor (~street level +1m)
     const inward = -sd;
     const slopeT = THREE.MathUtils.smoothstep(inward, 0, 34);
-    const bowlCurve = Math.pow(slopeT, 0.85);
+    const bowlCurve = Math.pow(slopeT, 0.82);
     const floorRipple =
       (Math.sin(x * 0.08 + z * 0.06) * 0.35 + Math.cos(x * 0.13 - z * 0.09) * 0.22) *
       THREE.MathUtils.smoothstep(inward, 4, 22);
-    // Slight raised lip right at sd = 0 smoothly matches the outer dune rim
-    const lipBoost = 1.9 * rimWave * (1 - THREE.MathUtils.smoothstep(inward, 0, 7.5));
-    return lipBoost - 12.2 * bowlCurve + floorRipple;
+    const floorLevel = 0.8; // sits roughly level with / slightly above surrounding streets, ~8m below the dune rim
+    return rimHeight - (rimHeight - floorLevel) * bowlCurve + floorRipple;
   }
 
-  // Outside the sand bowl (0..26m): characteristic raised sandy dune rim (+2.4..3.5m) fading smoothly to 0
-  const rise = THREE.MathUtils.smoothstep(sd, 0, 6.5);
-  const fall = 1 - THREE.MathUtils.smoothstep(sd, 5.5, 25.5);
-  const rimProfile = (0.72 + 0.38 * rise) * fall;
-  return 2.65 * rimWave * rimProfile;
+  // Outside the sand bowl (0..26m): climb UP from street level (0m at sd=26m) to the tall sandy pine rim (+8..9.5m at sd=0..5m)
+  const outerClimb = 1 - THREE.MathUtils.smoothstep(sd, 2.5, 25.5);
+  const crestRounding = 0.96 + 0.06 * Math.sin(THREE.MathUtils.clamp(sd / 5.5, 0, 1) * Math.PI);
+  return rimHeight * outerClimb * crestRounding;
 }
 
 function pointInRing(x, z, ring) {
@@ -1199,10 +1203,10 @@ export function buildKotlovan(data, sampler, cutRect) {
 
   // Wooden park viewing deck, benches & warm park lamps on the eastern rim facing Andersengrad / Solnechnaya St
   const deckGroup = new THREE.Group();
-  const deckX = 35.5;
+  const deckX = 36.8;
   const deckZ = -29.0;
   const deckY = sampler.getElevation(deckX, deckZ);
-  deckGroup.position.set(deckX, deckY + 0.15, deckZ);
+  deckGroup.position.set(deckX, deckY + 0.2, deckZ);
   deckGroup.rotation.y = 0.28;
 
   const woodMat = new THREE.MeshStandardMaterial({ color: 0xb8966f, roughness: 0.88 });

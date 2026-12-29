@@ -16,8 +16,8 @@ export const CAMERA_PRESETS = {
     lookAt: new THREE.Vector3(208, 10, 26),
   },
   kotlovan: {
-    pos: new THREE.Vector3(64, 54, 42),
-    lookAt: new THREE.Vector3(-28, 9, -38),
+    pos: new THREE.Vector3(92, 60, 44),
+    lookAt: new THREE.Vector3(-25, 20, -38),
   },
   cathedral: {
     pos: new THREE.Vector3(-169, 20, -718),
