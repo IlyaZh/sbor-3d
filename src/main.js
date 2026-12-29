@@ -4,7 +4,7 @@ import { buildLivingCity } from './livingCity.js';
 import { buildAtmosphere } from './atmosphere.js';
 import { CameraController } from './controls.js';
 
-const SHADOW_EXTENT = 4200;
+const SHADOW_EXTENT = 5400;
 
 const QUALITY_TIERS = [
   { id: 'low', label: 'Низкое', dprCap: 1.0, shadows: false, treeDensity: 0.25, edges: false },
@@ -203,7 +203,7 @@ const camera = new THREE.PerspectiveCamera(
   58,
   window.innerWidth / window.innerHeight,
   2.5,
-  16000,
+  20000,
 );
 
 // Lights
@@ -213,11 +213,11 @@ scene.add(hemiLight);
 
 const dirLight = new THREE.DirectionalLight(0xfff6e8, 1.32);
 dirLight.position.set(2000, 2800, 1600);
-dirLight.target.position.set(-200, 0, 1800);
+dirLight.target.position.set(-1200, 0, 1500);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.set(2048, 2048);
 dirLight.shadow.camera.near = 200;
-dirLight.shadow.camera.far = 11000;
+dirLight.shadow.camera.far = 13500;
 dirLight.shadow.camera.left = -SHADOW_EXTENT;
 dirLight.shadow.camera.right = SHADOW_EXTENT;
 dirLight.shadow.camera.top = SHADOW_EXTENT;

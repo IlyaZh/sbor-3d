@@ -8,21 +8,23 @@ and export compact local-metric JSON for the Three.js 3D viewer.
 import json
 import math
 import re
+import struct
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 
-# Geographic parameters (expanded south/west to include LAES & LAES-2 cooling towers)
+# Geographic parameters (expanded south for LAES & west/north for Ustinsky/GOI Cape + Lipovo)
 CENTER_LAT = 59.8950
 CENTER_LON = 29.0850
 
 BBOX = {
     "south": 59.8240,
-    "west": 29.0200,
-    "north": 59.9250,
+    "west": 28.9750,
+    "north": 59.9300,
     "east": 29.1350,
 }
 
@@ -409,11 +411,43 @@ def build_coastline_water_polygons(
             return max_x - pt[0]
         return max_z - pt[1]
 
+    # Convert open chains to point lists and bridge small internal gaps (e.g. LAES intake channel)
+    open_chains: list[list[list[float]]] = []
     for chain in chains:
         pts = nodes_to_points(chain, nodes_map)
-        if len(pts) < 3 or chain[0] == chain[-1]:
-            continue
+        if len(pts) >= 3 and chain[0] != chain[-1]:
+            open_chains.append(pts)
 
+    merged = True
+    while merged and len(open_chains) > 1:
+        merged = False
+        best_pair = None
+        best_dist = 800.0
+        for i in range(len(open_chains)):
+            end_pt = open_chains[i][-1]
+            # Only bridge endpoints clearly inside the bbox (not on bbox edge)
+            if (
+                abs(end_pt[0] - min_x) < 120
+                or abs(end_pt[0] - max_x) < 120
+                or abs(end_pt[1] - min_z) < 120
+                or abs(end_pt[1] - max_z) < 120
+            ):
+                continue
+            for j in range(len(open_chains)):
+                if i == j:
+                    continue
+                start_pt = open_chains[j][0]
+                d = math.hypot(end_pt[0] - start_pt[0], end_pt[1] - start_pt[1])
+                if d < best_dist:
+                    best_dist = d
+                    best_pair = (i, j)
+        if best_pair is not None:
+            i, j = best_pair
+            open_chains[i] = open_chains[i] + open_chains[j]
+            open_chains.pop(j)
+            merged = True
+
+    for pts in open_chains:
         end_edge, end_snap = project_to_bbox_edge(pts[-1])
         start_edge, start_snap = project_to_bbox_edge(pts[0])
 
@@ -435,7 +469,8 @@ def build_coastline_water_polygons(
         poly.append(start_snap)
         clipped = clip_polygon_to_rect(poly, min_x, max_x, min_z, max_z)
         clipped = dedupe_consecutive(clipped, close_ring=True)
-        if len(clipped) >= 3 and polygon_area(clipped) > 1000.0:
+        # Sanity guard: Sosnovy Bor city center (0, 0) is dry land — never emit an inverted sea polygon!
+        if len(clipped) >= 3 and polygon_area(clipped) > 1000.0 and not point_in_polygon([0.0, 0.0], clipped):
             water_polys.append({"points": clipped, "is_sea": True})
 
     return water_polys
@@ -470,6 +505,9 @@ def build_overpass_query() -> str:
 
   way["natural"~"^(beach|sand)$"]({b});
   relation["natural"~"^(beach|sand)$"]({b});
+  way["natural"~"^(wetland|scrub|heath|marsh)$"]({b});
+  way["landuse"~"^(meadow|grass|recreation_ground)$"]({b});
+  way["leisure"~"^(pitch|stadium|track|playground)$"]({b});
 
   way["landuse"="forest"]({b});
   way["natural"="wood"]({b});
@@ -517,75 +555,105 @@ def fetch_overpass(query: str) -> dict:
     raise RuntimeError(f"All Overpass API endpoints failed. Last error: {last_err}")
 
 
-def fetch_elevation_grid(bounds: tuple[float, float, float, float], cols: int = 28, rows: int = 38) -> dict | None:
+def _decode_png_rgb(raw: bytes) -> tuple[int, int, int, bytearray]:
+    """Minimal stdlib PNG decoder for AWS Terrarium 8-bit RGB elevation tiles."""
+    pos = 8
+    idat = bytearray()
+    w = h = color_type = 0
+    while pos < len(raw):
+        length = struct.unpack(">I", raw[pos : pos + 4])[0]
+        ctype = raw[pos + 4 : pos + 8]
+        cdata = raw[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            w, h, _bd, color_type = struct.unpack(">IIBB", cdata[:10])
+        elif ctype == b"IDAT":
+            idat.extend(cdata)
+        elif ctype == b"IEND":
+            break
+    raw_scan = zlib.decompress(bytes(idat))
+    bpp = 3 if color_type == 2 else 4
+    stride = w * bpp
+    out = bytearray(h * stride)
+    for y in range(h):
+        ftype = raw_scan[y * (stride + 1)]
+        rs = y * (stride + 1) + 1
+        os = y * stride
+        for i in range(stride):
+            xv = raw_scan[rs + i]
+            a = out[os + i - bpp] if i >= bpp else 0
+            b = out[os - stride + i] if y > 0 else 0
+            c = out[os - stride + i - bpp] if (y > 0 and i >= bpp) else 0
+            if ftype == 0:
+                val = xv
+            elif ftype == 1:
+                val = (xv + a) & 0xFF
+            elif ftype == 2:
+                val = (xv + b) & 0xFF
+            elif ftype == 3:
+                val = (xv + ((a + b) >> 1)) & 0xFF
+            else:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                val = (xv + pr) & 0xFF
+            out[os + i] = val
+    return w, h, bpp, out
+
+
+def fetch_elevation_grid(bounds: tuple[float, float, float, float], cols: int = 180, rows: int = 240) -> dict | None:
     """
-    Fetch real DEM elevation grid (SRTM/Copernicus).
-    Tries Open-Elevation (single POST batch) first, then Open-Meteo (gentle rate limiting).
+    Fetch high-resolution real DEM elevation grid via AWS Terrarium zoom-12 PNG tiles (~19m/px, no key/rate-limit).
+    Falls back to Open-Elevation if Terrarium fails.
     """
     min_x, max_x, min_z, max_z = bounds
-    coords: list[tuple[float, float]] = []
+    print(f"Fetching high-res Terrarium z=12 DEM grid ({cols}x{rows} = {cols * rows} points) ...")
 
-    for r in range(rows):
-        z = min_z + (max_z - min_z) * (r / (rows - 1))
-        for c in range(cols):
-            x = min_x + (max_x - min_x) * (c / (cols - 1))
-            lat, lon = unproject(x, z)
-            coords.append((round(lat, 5), round(lon, 5)))
-
-    total = len(coords)
-    print(f"Fetching real DEM elevation grid ({cols}x{rows} = {total} points) ...")
-
-    # 1. Try Open-Elevation single POST batch (fast, no rate-limit issues)
     try:
-        payload = json.dumps({
-            "locations": [{"latitude": lat, "longitude": lon} for lat, lon in coords]
-        }).encode("utf-8")
-        req = urllib.request.Request(
-            OPEN_ELEVATION_URL,
-            data=payload,
-            headers={
-                "User-Agent": "SosnovyBor3DViewer/2.0",
-                "Content-Type": "application/json",
-            },
-            method="POST",
+        z_tile = 12
+        n_tiles = 2**z_tile
+        tile_cache: dict[tuple[int, int], tuple[int, int, int, bytearray]] = {}
+
+        def sample_terrarium(lat: float, lon: float) -> float:
+            xf = (lon + 180.0) / 360.0 * n_tiles
+            yf = (1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n_tiles
+            xt, yt = int(xf), int(yf)
+            if (xt, yt) not in tile_cache:
+                url = f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z_tile}/{xt}/{yt}.png"
+                req = urllib.request.Request(url, headers={"User-Agent": "SosnovyBor3DViewer/2.0"})
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    tile_cache[(xt, yt)] = _decode_png_rgb(resp.read())
+            w, h, bpp, buf = tile_cache[(xt, yt)]
+            pxf = (xf - xt) * w - 0.5
+            pyf = (yf - yt) * h - 0.5
+            x0 = max(0, min(w - 1, int(math.floor(pxf))))
+            y0 = max(0, min(h - 1, int(math.floor(pyf))))
+            x1 = min(w - 1, x0 + 1)
+            y1 = min(h - 1, y0 + 1)
+            tx = max(0.0, min(1.0, pxf - x0))
+            ty = max(0.0, min(1.0, pyf - y0))
+
+            def pix(px: int, py: int) -> float:
+                idx = (py * w + px) * bpp
+                return (buf[idx] * 256.0 + buf[idx + 1] + buf[idx + 2] / 256.0) - 32768.0
+
+            v0 = pix(x0, y0) * (1.0 - tx) + pix(x1, y0) * tx
+            v1 = pix(x0, y1) * (1.0 - tx) + pix(x1, y1) * tx
+            return v0 * (1.0 - ty) + v1 * ty
+
+        elevations: list[float] = []
+        for r in range(rows):
+            z = min_z + (max_z - min_z) * (r / (rows - 1))
+            lat = CENTER_LAT - z / METERS_PER_DEG_LAT
+            for c in range(cols):
+                x = min_x + (max_x - min_x) * (c / (cols - 1))
+                lon = CENTER_LON + x / METERS_PER_DEG_LON
+                elevations.append(round(max(0.0, sample_terrarium(lat, lon)), 1))
+
+        print(
+            f"  Terrarium z={z_tile} ({len(tile_cache)} tiles) DEM range: "
+            f"{min(elevations):.1f} m .. {max(elevations):.1f} m"
         )
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            results = data.get("results", [])
-            if len(results) == total:
-                elevations = [round(max(0.0, float(r.get("elevation", 0.0))), 1) for r in results]
-                print(f"  Open-Elevation DEM range: {min(elevations):.1f} m .. {max(elevations):.1f} m")
-                return {
-                    "cols": cols,
-                    "rows": rows,
-                    "minX": round(min_x, 1),
-                    "maxX": round(max_x, 1),
-                    "minZ": round(min_z, 1),
-                    "maxZ": round(max_z, 1),
-                    "values": elevations,
-                }
-    except Exception as exc:
-        print(f"  Open-Elevation failed ({exc}), trying Open-Meteo ...", file=sys.stderr)
-
-    # 2. Fallback: Open-Meteo with polite pacing (100 coords per call, 0.7s pause)
-    try:
-        elevations = []
-        batch_size = 100
-        for start in range(0, total, batch_size):
-            end = min(start + batch_size, total)
-            lat_str = ",".join(str(c[0]) for c in coords[start:end])
-            lon_str = ",".join(str(c[1]) for c in coords[start:end])
-            url = f"{ELEVATION_API_URL}?latitude={lat_str}&longitude={lon_str}"
-            req = urllib.request.Request(url, headers={"User-Agent": "SosnovyBor3DViewer/2.0"})
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                batch = data.get("elevation", [])
-                if len(batch) != (end - start):
-                    raise RuntimeError("Unexpected elevation batch size")
-                elevations.extend(round(max(0.0, float(v)), 1) for v in batch)
-            time.sleep(0.75)
-
-        print(f"  Open-Meteo DEM range: {min(elevations):.1f} m .. {max(elevations):.1f} m")
         return {
             "cols": cols,
             "rows": rows,
@@ -596,8 +664,44 @@ def fetch_elevation_grid(bounds: tuple[float, float, float, float], cols: int = 
             "values": elevations,
         }
     except Exception as exc:
+        print(f"  Terrarium DEM failed ({exc}), falling back to Open-Elevation ...", file=sys.stderr)
+
+    # Fallback: coarse Open-Elevation batch
+    f_cols, f_rows = 28, 38
+    coords = []
+    for r in range(f_rows):
+        z = min_z + (max_z - min_z) * (r / (f_rows - 1))
+        for c in range(f_cols):
+            x = min_x + (max_x - min_x) * (c / (f_cols - 1))
+            lat, lon = unproject(x, z)
+            coords.append((round(lat, 5), round(lon, 5)))
+    try:
+        payload = json.dumps({
+            "locations": [{"latitude": lat, "longitude": lon} for lat, lon in coords]
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            OPEN_ELEVATION_URL,
+            data=payload,
+            headers={"User-Agent": "SosnovyBor3DViewer/2.0", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            results = data.get("results", [])
+            if len(results) == len(coords):
+                elevations = [round(max(0.0, float(r.get("elevation", 0.0))), 1) for r in results]
+                return {
+                    "cols": f_cols,
+                    "rows": f_rows,
+                    "minX": round(min_x, 1),
+                    "maxX": round(max_x, 1),
+                    "minZ": round(min_z, 1),
+                    "maxZ": round(max_z, 1),
+                    "values": elevations,
+                }
+    except Exception as exc:
         print(f"  Warning: DEM elevation fetch failed ({exc}); falling back to flat terrain.", file=sys.stderr)
-        return None
+    return None
 
 
 def extract_relation_rings(
@@ -744,6 +848,10 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
     water: list[dict] = []
     forests: list[dict] = []
     beaches: list[dict] = []
+    sand: list[dict] = []
+    wetlands: list[dict] = []
+    meadows: list[dict] = []
+    pitches: list[dict] = []
     labels: list[dict] = []
     seen_labels: set[str] = set()
     andersengrad_polys: list[list[list[float]]] = []
@@ -1005,7 +1113,7 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
                 water.append({"points": pts})
 
         # Beaches & sand dunes
-        if tags.get("natural") in ("beach", "sand") and way_id not in relation_member_ways:
+        if tags.get("natural") == "beach" and way_id not in relation_member_ways:
             pts = clip_polygon_to_rect(
                 dedupe_consecutive(nodes_to_points(node_ids, nodes_map), close_ring=True),
                 min_x, max_x, min_z, max_z,
@@ -1013,6 +1121,44 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
             pts = dedupe_consecutive(pts, close_ring=True)
             if len(pts) >= 3 and polygon_area(pts) >= 20.0:
                 beaches.append({"points": pts})
+        elif tags.get("natural") == "sand" and way_id not in relation_member_ways:
+            pts = clip_polygon_to_rect(
+                dedupe_consecutive(nodes_to_points(node_ids, nodes_map), close_ring=True),
+                min_x, max_x, min_z, max_z,
+            )
+            pts = dedupe_consecutive(pts, close_ring=True)
+            if len(pts) >= 3 and polygon_area(pts) >= 20.0:
+                sand.append({"points": pts})
+
+        # Wetlands, marshes & coastal scrub
+        if tags.get("natural") in ("wetland", "scrub", "heath", "marsh") and way_id not in relation_member_ways:
+            pts = clip_polygon_to_rect(
+                dedupe_consecutive(nodes_to_points(node_ids, nodes_map), close_ring=True),
+                min_x, max_x, min_z, max_z,
+            )
+            pts = dedupe_consecutive(pts, close_ring=True)
+            if len(pts) >= 3 and polygon_area(pts) >= 25.0:
+                wetlands.append({"points": pts, "kind": tags.get("natural")})
+
+        # Meadows, lawns & recreation grounds
+        if tags.get("landuse") in ("meadow", "grass", "recreation_ground") and way_id not in relation_member_ways:
+            pts = clip_polygon_to_rect(
+                dedupe_consecutive(nodes_to_points(node_ids, nodes_map), close_ring=True),
+                min_x, max_x, min_z, max_z,
+            )
+            pts = dedupe_consecutive(pts, close_ring=True)
+            if len(pts) >= 3 and polygon_area(pts) >= 25.0:
+                meadows.append({"points": pts, "kind": tags.get("landuse")})
+
+        # Sports stadiums, tracks, pitches & playgrounds
+        if tags.get("leisure") in ("pitch", "stadium", "track", "playground") and way_id not in relation_member_ways:
+            pts = clip_polygon_to_rect(
+                dedupe_consecutive(nodes_to_points(node_ids, nodes_map), close_ring=True),
+                min_x, max_x, min_z, max_z,
+            )
+            pts = dedupe_consecutive(pts, close_ring=True)
+            if len(pts) >= 3 and polygon_area(pts) >= 20.0:
+                pitches.append({"points": pts, "kind": tags.get("leisure"), "sport": tags.get("sport", "")})
 
         # Forests & parks
         is_park_way = tags.get("leisure") == "park"
@@ -1062,13 +1208,15 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
             mid = pts_list[len(pts_list) // 2]
             add_label(sname, mid[0], mid[1], "street", priority=3)
 
-    # Add iconic fixed geographic labels (Gulf of Finland, Kovashi River, LAES)
+    # Add iconic fixed geographic labels (Gulf of Finland, Kovashi River, LAES, GOI Cape)
     laes_x, laes_z = project(59.8390, 29.0480)
     add_label("ЛАЭС", laes_x, laes_z, "landmark", priority=1)
     bay_x, bay_z = project(59.9040, 29.0380)
     add_label("Финский залив", bay_x, bay_z, "water", priority=1)
     kov_x, kov_z = project(59.9060, 29.1050)
     add_label("р. Коваши", kov_x, kov_z, "water", priority=2)
+    cape_x, cape_z = project(59.9111, 28.9935)
+    add_label("Устинский мыс (ГОИ)", cape_x, cape_z, "landmark", priority=1)
 
     # Coastline -> Gulf of Finland water polygon + strictly clipped shoreline polylines
     coast_water = build_coastline_water_polygons(coastline_ways, nodes_map, bounds)
@@ -1099,6 +1247,10 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
         "water": water,
         "forests": forests,
         "beaches": beaches,
+        "sand": sand,
+        "wetlands": wetlands,
+        "meadows": meadows,
+        "pitches": pitches,
         "coastlines": coastlines,
         "labels": labels,
     }
@@ -1114,7 +1266,7 @@ def main() -> None:
             cached = json.load(f)
         b = cached.get("bounds")
         bounds = (b["minX"], b["maxX"], b["minZ"], b["maxZ"]) if b else bbox_metric_bounds(pad_m=150.0)
-        elevation = fetch_elevation_grid(bounds, cols=28, rows=38)
+        elevation = fetch_elevation_grid(bounds, cols=180, rows=240)
         if elevation:
             cached["elevation"] = elevation
             with OUTPUT_PATH.open("w", encoding="utf-8") as f:
@@ -1150,7 +1302,7 @@ def main() -> None:
         except Exception:
             pass
 
-    elevation = existing_elev or fetch_elevation_grid(bounds, cols=28, rows=38)
+    elevation = existing_elev or fetch_elevation_grid(bounds, cols=180, rows=240)
     if elevation:
         result["elevation"] = elevation
 

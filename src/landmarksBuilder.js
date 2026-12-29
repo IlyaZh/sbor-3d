@@ -2849,6 +2849,582 @@ function buildKovashiSuspensionBridge(sampler, emissiveMaterials) {
   };
 }
 
+/**
+ * Photo-accurate Hypermarket "LENTA" (Гипер Лента, ул. Академика Александрова 2 / Ленинградская ул., near д. Ручьи):
+ * Built directly from the user's photo facing Leningradskaya Street:
+ * - Long pale-gray corrugated sandwich-panel facade with red top trim & vertical red seams
+ * - Iconic red P-shaped entrance portal on the left ("24 часа • ДОБРО ПОЖАЛОВАТЬ В ГИПЕРМАРКЕТ")
+ * - Roofline sunflower logo + bold yellow "ЛЕНТА" glowing sign above the portal
+ * - 4 signature promotional facade billboards ("Скачайте приложение Лента", "FRESH", "Лента PRO", "Стабильно низкие цены")
+ * - Dark-anthracite right corner volume, left red pylon sign, rooftop HVAC units, yellow bollards, streetlamps & parked cars!
+ */
+function createLentaMainFacadeTexture() {
+  const w = 1024;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Pale-gray corrugated sandwich panels (upper 70%) + concrete plinth (lower 30%)
+  ctx.fillStyle = '#c4c9d1';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle horizontal corrugated panel ribs
+  ctx.strokeStyle = 'rgba(130, 140, 152, 0.25)';
+  ctx.lineWidth = 1;
+  for (let y = 10; y < 174; y += 6) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  // Concrete lower plinth on middle/right side
+  ctx.fillStyle = '#9fa4aa';
+  ctx.fillRect(0, 174, w, h - 174);
+  ctx.fillStyle = '#858a90';
+  ctx.fillRect(0, 172, w, 3);
+
+  // Top signature red roofline stripe
+  ctx.fillStyle = '#d63322';
+  ctx.fillRect(0, 0, w, 10);
+
+  // Thin vertical red structural seam strips across the facade (matching photo)
+  ctx.fillStyle = '#c83425';
+  for (let x = 342; x < 910; x += 144) {
+    ctx.fillRect(x, 10, 4, 164);
+  }
+
+  // Dark gray service doors along concrete plinth
+  ctx.fillStyle = '#2d3540';
+  ctx.fillRect(598, 200, 26, 56);
+  ctx.fillRect(796, 200, 26, 56);
+
+  // 4 signature Lenta promotional billboards spaced cleanly right of the red entrance portal
+  const banners = [
+    { x: 364, bg1: '#234b9a', bg2: '#1a3875', title: 'Скачайте', sub: 'приложение', accent: 'Лента', fg: '#ffffff', badge: '#f4c82e' },
+    { x: 508, bg1: '#dbe8ed', bg2: '#b8d1db', title: 'По-свежему', sub: 'вкусно!', accent: 'FRESH', fg: '#1e3a4c', badge: '#4c9c56' },
+    { x: 652, bg1: '#243c8f', bg2: '#1a2c6b', title: 'Выгодно для', sub: 'бизнеса', accent: 'pro', fg: '#ffffff', badge: '#f5cc2c' },
+    { x: 796, bg1: '#d9c530', bg2: '#c5b024', title: 'Стабильно', sub: 'низкие', accent: 'цены', fg: '#1b356e', badge: '#1f4999' },
+  ];
+
+  for (const b of banners) {
+    // White metal frame + shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(b.x + 3, 47, 94, 84);
+    ctx.fillStyle = '#eef2f6';
+    ctx.fillRect(b.x - 3, 41, 96, 86);
+
+    const grad = ctx.createLinearGradient(b.x, 44, b.x + 90, 124);
+    grad.addColorStop(0, b.bg1);
+    grad.addColorStop(1, b.bg2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(b.x, 44, 90, 80);
+
+    // Accent visual block on right third of each billboard
+    ctx.fillStyle = b.badge;
+    ctx.fillRect(b.x + 56, 54, 28, 60);
+
+    ctx.fillStyle = b.fg;
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(b.title, b.x + 6, 66);
+    ctx.font = '10px sans-serif';
+    ctx.fillText(b.sub, b.x + 6, 82);
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText(b.accent, b.x + 6, 104);
+  }
+
+  // Dark gray right-corner extension area
+  ctx.fillStyle = '#262b33';
+  ctx.fillRect(928, 0, w - 928, h);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createLentaSideFacadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#c4c9d1';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillStyle = '#9fa4aa';
+  ctx.fillRect(0, 88, 256, 40);
+  ctx.fillStyle = '#d63322';
+  ctx.fillRect(0, 0, 256, 6);
+  ctx.fillStyle = '#c83425';
+  ctx.fillRect(126, 6, 3, 82);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createLentaPortalHeaderTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#b4bac2';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 2;
+  for (let y = 8; y < 128; y += 12) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 46px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('24', 24, 62);
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText('часа', 26, 92);
+
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ДОБРО ПОЖАЛОВАТЬ', 302, 54);
+  ctx.font = 'bold 23px sans-serif';
+  ctx.fillText('В ГИПЕРМАРКЕТ', 302, 88);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createLentaRoofLogoTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 160);
+
+  // Iconic Lenta sunflower emblem on left
+  const sx = 86;
+  const sy = 70;
+  ctx.strokeStyle = '#2d8a3e';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy + 28);
+  ctx.lineTo(sx - 4, 150);
+  ctx.stroke();
+  ctx.fillStyle = '#339e46';
+  ctx.beginPath();
+  ctx.ellipse(sx - 22, 128, 18, 8, -0.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(sx + 16, 132, 16, 7, 0.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#f8cb24';
+  ctx.strokeStyle = '#1b3d82';
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(sx + Math.cos(a) * 32, sy + Math.sin(a) * 32);
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 14, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#1a3f8a';
+  ctx.beginPath();
+  ctx.arc(sx, sy, 23, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.font = '900 94px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#1b3d82';
+  ctx.strokeText('ЛЕНТА', 142, 92);
+  ctx.fillStyle = '#f8cb24';
+  ctx.fillText('ЛЕНТА', 142, 92);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function buildHyperLenta(b, sampler, emissiveMaterials) {
+  const group = new THREE.Group();
+  group.name = 'HyperLenta';
+
+  const { cx, cz } = centroidAndRadius(b.points);
+  const baseY = sampler.getLandElevation(cx, cz);
+
+  // Align strictly with the real OSM footprint:
+  // Left (NW) corner -> Right (SW) corner along the 85.2m Leningradskaya St front facade!
+  const pLeft = [-1643.05, -2160.26];
+  const pRight = [-1612.73, -2080.64];
+  const rx = pRight[0] - pLeft[0];
+  const rz = pRight[1] - pLeft[1];
+  const W = Math.hypot(rx, rz); // ~85.2m facade width
+  const D = 83.9; // depth
+  const H = 9.2; // authentic 1-story hypermarket height
+
+  const unitRx = rx / W;
+  const unitRz = rz / W;
+  const rotY = Math.atan2(-unitRz, unitRx);
+
+  const lenta = new THREE.Group();
+  lenta.position.set(cx, baseY, cz);
+  lenta.rotation.y = rotY;
+
+  const frontTex = createLentaMainFacadeTexture();
+  const sideTex = createLentaSideFacadeTexture();
+  const sideMat = new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.78 });
+  const frontMat = new THREE.MeshStandardMaterial({ map: frontTex, roughness: 0.74 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0xb0b5bc, roughness: 0.92 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xd63322, roughness: 0.55 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x252a32, roughness: 0.62, metalness: 0.25 });
+  const glassEntryMat = new THREE.MeshStandardMaterial({
+    color: 0x223244,
+    emissive: 0xffe4a8,
+    emissiveIntensity: 0.15,
+    roughness: 0.2,
+    metalness: 0.4,
+  });
+  emissiveMaterials.push({ mat: glassEntryMat, sunset: 0.85, night: 1.8 });
+
+  // 1. Main hypermarket hall + subterranean foundation apron (never floats on sloped DEM)
+  const foundationMat = new THREE.MeshStandardMaterial({ color: 0x8f949a, roughness: 0.92 });
+  const foundation = new THREE.Mesh(new THREE.BoxGeometry(W, 4.0, D), foundationMat);
+  foundation.position.set(0, -2.0, 0);
+  lenta.add(foundation);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), [
+    sideMat,
+    sideMat,
+    roofMat,
+    foundationMat,
+    frontMat,
+    sideMat,
+  ]);
+  body.position.set(0, H * 0.5, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  lenta.add(body);
+
+  // 2. Dark-anthracite right corner technical volume (matches right side of user's photo!)
+  const darkCorner = new THREE.Mesh(new THREE.BoxGeometry(10.5, H + 0.6, 16.0), darkMetalMat);
+  darkCorner.position.set(W * 0.5 - 4.8, (H + 0.6) * 0.5, D * 0.5 - 7.1);
+  darkCorner.castShadow = true;
+  darkCorner.receiveShadow = true;
+  lenta.add(darkCorner);
+
+  // 3. Signature Red P-shaped Entrance Portal on the left of the facade
+  const portalCenterX = -25.5;
+  const portalW = 22.0;
+  const portalH = 9.5;
+  const portalZ = D * 0.5 + 1.1;
+
+  const colL = new THREE.Mesh(new THREE.BoxGeometry(1.7, portalH, 2.4), redMat);
+  colL.position.set(portalCenterX - portalW * 0.5 + 0.85, portalH * 0.5, portalZ);
+  colL.castShadow = true;
+  const colR = new THREE.Mesh(new THREE.BoxGeometry(1.7, portalH, 2.4), redMat);
+  colR.position.set(portalCenterX + portalW * 0.5 - 0.85, portalH * 0.5, portalZ);
+  colR.castShadow = true;
+  const headerBeam = new THREE.Mesh(new THREE.BoxGeometry(portalW, 1.5, 2.4), redMat);
+  headerBeam.position.set(portalCenterX, portalH - 0.75, portalZ);
+  headerBeam.castShadow = true;
+  lenta.add(colL, colR, headerBeam);
+
+  // Glass entrance doors & vestibule + "24 часа ДОБРО ПОЖАЛОВАТЬ В ГИПЕРМАРКЕТ" upper panel
+  const entryGlass = new THREE.Mesh(new THREE.BoxGeometry(portalW - 3.2, 4.1, 0.4), glassEntryMat);
+  entryGlass.position.set(portalCenterX, 2.05, D * 0.5 + 0.4);
+  lenta.add(entryGlass);
+
+  const portalHeaderTex = createLentaPortalHeaderTexture();
+  const portalHeaderMat = new THREE.MeshStandardMaterial({ map: portalHeaderTex, roughness: 0.65 });
+  const portalHeader = new THREE.Mesh(new THREE.PlaneGeometry(portalW - 3.4, 3.8), portalHeaderMat);
+  portalHeader.position.set(portalCenterX, 6.1, D * 0.5 + 0.65);
+  lenta.add(portalHeader);
+
+  // Dark canopy awning extending left of the entrance portal
+  const leftAwning = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.4, 4.2), darkMetalMat);
+  leftAwning.position.set(portalCenterX - portalW * 0.5 - 4.5, 3.8, D * 0.5 + 2.1);
+  leftAwning.castShadow = true;
+  lenta.add(leftAwning);
+
+  // 4. Iconic Sunflower + Yellow "ЛЕНТА" Roof Sign above the red entrance portal (glows at night!)
+  const logoTex = createLentaRoofLogoTexture();
+  const logoMat = new THREE.MeshStandardMaterial({
+    map: logoTex,
+    transparent: true,
+    alphaTest: 0.15,
+    emissive: 0xffd24a,
+    emissiveMap: logoTex,
+    emissiveIntensity: 0.25,
+    roughness: 0.35,
+    side: THREE.DoubleSide,
+  });
+  emissiveMaterials.push({ mat: logoMat, sunset: 1.1, night: 2.2 });
+  const roofLogo = new THREE.Mesh(new THREE.PlaneGeometry(18.5, 5.8), logoMat);
+  roofLogo.position.set(portalCenterX, portalH + 2.55, portalZ + 0.6);
+  lenta.add(roofLogo);
+
+  // 5. Left red Lenta pylon sign (seen at far left of user's photo!)
+  const pylon = new THREE.Mesh(new THREE.BoxGeometry(2.6, 8.2, 1.4), redMat);
+  pylon.position.set(-W * 0.5 - 3.8, 4.1, D * 0.5 + 4.0);
+  pylon.castShadow = true;
+  lenta.add(pylon);
+
+  // 6. Yellow concrete safety bollards in front of the entrance
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.5 });
+  for (let bx = portalCenterX - 7.5; bx <= portalCenterX + 7.5; bx += 2.5) {
+    const bollard = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), yellowMat);
+    bollard.position.set(bx, 0.22, D * 0.5 + 3.0);
+    lenta.add(bollard);
+  }
+
+  // 7. Rooftop HVAC ventilation units (visible above roofline in photo)
+  const hvacMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ab, roughness: 0.72, metalness: 0.2 });
+  for (const [hx, hz, sx, sy, sz] of [
+    [6, 12, 9.5, 2.2, 5.5],
+    [18, 8, 7.0, 2.6, 4.8],
+    [-8, -10, 11.0, 2.0, 6.0],
+    [14, -18, 8.5, 1.9, 5.0],
+  ]) {
+    const unit = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), hvacMat);
+    unit.position.set(hx, H + sy * 0.5, hz);
+    unit.castShadow = true;
+    lenta.add(unit);
+  }
+
+  // 8. Parking lot lamp poles & neatly parked cars right in front of the facade!
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x7a828c, roughness: 0.5, metalness: 0.4 });
+  const lampGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xffe8b5,
+    emissiveIntensity: 0.3,
+  });
+  emissiveMaterials.push({ mat: lampGlowMat, sunset: 1.2, night: 2.8 });
+  for (const lx of [-28, -4, 20, 36]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 10.5, 6), poleMat);
+    pole.position.set(lx, 5.25, D * 0.5 + 14.5);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.2, 2.2), poleMat);
+    arm.position.set(lx, 10.4, D * 0.5 + 13.6);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.7), lampGlowMat);
+    head.position.set(lx, 10.3, D * 0.5 + 12.8);
+    lenta.add(pole, arm, head);
+  }
+
+  // Parked cars in 2 lively rows in front of Lenta (InstancedMesh -> 1 draw call!)
+  const carColors = [0xdce2e8, 0x2a3441, 0xb8302a, 0x456085, 0x8f97a0, 0xf2f4f7, 0xd46a2c, 0x3b4856];
+  const carPositions = [];
+  for (let row = 0; row < 2; row++) {
+    const pz = D * 0.5 + 11.0 + row * 9.5;
+    for (let px = -34; px <= 34; px += 4.6) {
+      if ((Math.abs(Math.round(px * 13 + row * 7)) % 5) === 0) continue;
+      carPositions.push({ x: px, z: pz, c: carColors[Math.abs(Math.round(px * 3 + row * 5)) % carColors.length] });
+    }
+  }
+  if (carPositions.length > 0) {
+    const carGeom = new THREE.BoxGeometry(1.85, 1.35, 4.2);
+    carGeom.translate(0, 0.68, 0);
+    const carInst = new THREE.InstancedMesh(
+      carGeom,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.25 }),
+      carPositions.length,
+    );
+    carInst.castShadow = true;
+    const dummy = new THREE.Object3D();
+    const tmpCol = new THREE.Color();
+    for (let i = 0; i < carPositions.length; i++) {
+      const cp = carPositions[i];
+      dummy.position.set(cp.x, 0.05, cp.z);
+      dummy.rotation.set(0, (i % 3 === 0 ? Math.PI : 0) + ((i % 5) - 2) * 0.02, 0);
+      dummy.scale.set(1, 0.92 + (i % 3) * 0.12, 0.94 + (i % 2) * 0.1);
+      dummy.updateMatrix();
+      carInst.setMatrixAt(i, dummy.matrix);
+      carInst.setColorAt(i, tmpCol.setHex(cp.c));
+    }
+    carInst.instanceMatrix.needsUpdate = true;
+    if (carInst.instanceColor) carInst.instanceColor.needsUpdate = true;
+    lenta.add(carInst);
+  }
+
+  group.add(lenta);
+  return group;
+}
+
+/**
+ * Iconic 80-meter Soviet Space-Optics Test Tower "Vertikal" (Башня ГОИ / БУС, НИИ ОЭП) on Ustinsky (GOI) Cape!
+ */
+function createGoiConcreteTowerMaterial() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = '#adb0b3';
+  ctx.fillRect(0, 0, 256, 512);
+
+  for (let y = 0; y < 512; y += 26) {
+    ctx.fillStyle = y % 52 === 0 ? 'rgba(90,94,99,0.22)' : 'rgba(130,134,138,0.16)';
+    ctx.fillRect(0, y, 256, 3);
+    ctx.fillStyle = 'rgba(70, 74, 78, 0.08)';
+    ctx.fillRect((y * 19) % 210, y + 3, 38, 18);
+  }
+
+  ctx.fillStyle = '#92969b';
+  for (const rx of [0, 62, 124, 186, 244]) {
+    ctx.fillRect(rx, 0, 12, 512);
+  }
+
+  ctx.fillStyle = '#2d333b';
+  for (const wy of [44, 96, 174, 252, 330, 408, 460]) {
+    for (const wx of [22, 84, 146, 204]) {
+      ctx.fillRect(wx, wy, 28, 14);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+}
+
+function buildGoiVertikalTower(b, sampler, emissiveMaterials) {
+  const group = new THREE.Group();
+  group.name = 'GOIVertikalTower';
+
+  const { cx, cz } = centroidAndRadius(b.points);
+  const baseY = sampler.getLandElevation(cx, cz);
+
+  const concreteMat = createGoiConcreteTowerMaterial();
+  const baseWallMat = new THREE.MeshStandardMaterial({ color: 0xb5b8bb, roughness: 0.88 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x5c626b, roughness: 0.86 });
+  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.55, metalness: 0.4 });
+  const redMastMat = new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.5 });
+
+  // 1. Exact 17-vertex OSM winged laboratory base around the tower (18m tall)
+  group.add(
+    createCustomBuildingMesh(b.points, baseY, baseY - 4.0, 18.0, baseWallMat, roofMat, {
+      tileW: 14,
+      tileH: 14,
+      pitched: false,
+    }),
+  );
+
+  // 2. Cyclopean 80-meter monolithic central tower ("Башня ГОИ / Вертикаль") at wing junction (-2756, -1382)
+  const tx = -2756;
+  const tz = -1382;
+  const ty = sampler.getLandElevation(tx, tz);
+  const tower = new THREE.Group();
+  tower.position.set(tx, ty, tz);
+  tower.rotation.y = 0.14;
+
+  const podium = new THREE.Mesh(new THREE.BoxGeometry(38, 28, 36), concreteMat);
+  podium.position.y = 14;
+  podium.castShadow = true;
+  podium.receiveShadow = true;
+  tower.add(podium);
+
+  const mainShaft = new THREE.Mesh(new THREE.BoxGeometry(26, 79, 26), concreteMat);
+  mainShaft.position.y = 39.5;
+  mainShaft.castShadow = true;
+  mainShaft.receiveShadow = true;
+  tower.add(mainShaft);
+
+  for (const sx of [-13.4, 13.4]) {
+    for (const sz of [-13.4, 13.4]) {
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(3.2, 80.5, 3.2), baseWallMat);
+      pier.position.set(sx, 40.25, sz);
+      pier.castShadow = true;
+      tower.add(pier);
+    }
+  }
+
+  const sideWing = new THREE.Mesh(new THREE.BoxGeometry(12, 71, 16), concreteMat);
+  sideWing.position.set(-18.5, 35.5, -2);
+  sideWing.castShadow = true;
+  sideWing.receiveShadow = true;
+  tower.add(sideWing);
+
+  const collar = new THREE.Mesh(new THREE.BoxGeometry(29.5, 7.5, 29.5), baseWallMat);
+  collar.position.y = 75.5;
+  collar.castShadow = true;
+  tower.add(collar);
+
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.4, 4.5, 16), darkSteelMat);
+  cap.position.y = 81.2;
+  cap.castShadow = true;
+  tower.add(cap);
+
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.75, 14, 6), redMastMat);
+  mast.position.y = 88.5;
+  tower.add(mast);
+
+  const beaconMat = new THREE.MeshStandardMaterial({
+    color: 0xff3b2f,
+    emissive: 0xff2211,
+    emissiveIntensity: 1.4,
+    roughness: 0.2,
+  });
+  emissiveMaterials.push({ mat: beaconMat, sunset: 2.4, night: 4.0 });
+
+  for (const [bx, by, bz] of [
+    [0, 95.8, 0],
+    [-14.2, 80.2, -14.2],
+    [14.2, 80.2, -14.2],
+    [-14.2, 80.2, 14.2],
+    [14.2, 80.2, 14.2],
+  ]) {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), beaconMat);
+    bulb.position.set(bx, by, bz);
+    tower.add(bulb);
+  }
+
+  group.add(tower);
+  return group;
+}
+
+/**
+ * Navigation beacon / range tower on the western tip of Ustinsky (GOI) Cape.
+ */
+function buildUstinskyCapeBeacon(sampler, emissiveMaterials) {
+  const bx = -5090;
+  const bz = -1785;
+  const by = sampler.getLandElevation(bx, bz);
+  const group = new THREE.Group();
+  group.position.set(bx, by, bz);
+
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f5f6, roughness: 0.7 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.65 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 2.2, 8), whiteMat);
+  base.position.y = 1.1;
+  const mid = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.4, 10, 8), redMat);
+  mid.position.y = 7.2;
+  mid.castShadow = true;
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.5, 5, 8), whiteMat);
+  top.position.y = 14.7;
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xffefc2,
+    emissive: 0xffc857,
+    emissiveIntensity: 1.0,
+  });
+  emissiveMaterials.push({ mat: lampMat, sunset: 2.2, night: 3.6 });
+  const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 8), lampMat);
+  lantern.position.y = 18.0;
+  group.add(base, mid, top, lantern);
+  return group;
+}
+
 export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
   const group = new THREE.Group();
   group.name = 'DetailedLandmarks';
@@ -2864,6 +3440,8 @@ export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
   const localRetailList = [];
   const geroevNeighborList = [];
   const civicItems = [];
+  const lentaList = [];
+  const goiTowerList = [];
   const extraLabels = [];
   const addedExtra = new Set();
 
@@ -2888,6 +3466,12 @@ export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
       churchList.push(b);
     } else if (lm === 'station') {
       stationList.push(b);
+    } else if (nm.includes('гипер лента') || (nm.includes('лента') && st.includes('александрова'))) {
+      lentaList.push(b);
+      pushExtraLabel('Гипер Лента', b);
+    } else if (nm.includes('вертикал')) {
+      goiTowerList.push(b);
+      pushExtraLabel('Башня ГОИ «Вертикаль»', b);
     } else if (nm.includes('пирамида')) {
       civicItems.push({ kind: 'pyramid', building: b });
       pushExtraLabel('ТК «Пирамида»', b);
@@ -3003,6 +3587,14 @@ export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
       ),
     );
   }
+
+  for (const b of lentaList) {
+    group.add(buildHyperLenta(b, sampler, emissiveMaterials));
+  }
+  for (const b of goiTowerList) {
+    group.add(buildGoiVertikalTower(b, sampler, emissiveMaterials));
+  }
+  group.add(buildUstinskyCapeBeacon(sampler, emissiveMaterials));
 
   // 7. Iconic White Suspension Pedestrian Bridge over the Kovashi River to City Beach!
   const suspensionBridge = buildKovashiSuspensionBridge(sampler, emissiveMaterials);

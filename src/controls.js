@@ -47,6 +47,14 @@ export const CAMERA_PRESETS = {
     pos: new THREE.Vector3(-1520, 130, 30),
     lookAt: new THREE.Vector3(-1903, 22, -212),
   },
+  goi: {
+    pos: new THREE.Vector3(-2360, 115, -1040),
+    lookAt: new THREE.Vector3(-2756, 48, -1382),
+  },
+  lenta: {
+    pos: new THREE.Vector3(-1712, 26, -2082),
+    lookAt: new THREE.Vector3(-1612, 10, -2128),
+  },
   laes: {
     pos: new THREE.Vector3(-420, 340, 6220),
     lookAt: new THREE.Vector3(-1300, 85, 7180),
@@ -56,6 +64,8 @@ export const CAMERA_PRESETS = {
 const TOUR_SEQUENCE = [
   'center',
   'geroev',
+  'lenta',
+  'goi',
   'cathedral',
   'meria',
   'skk',
@@ -108,7 +118,7 @@ export class CameraController {
     this.orbitControls.dampingFactor = 0.07;
     this.orbitControls.maxPolarAngle = Math.PI / 2 - 0.015;
     this.orbitControls.minDistance = 16;
-    this.orbitControls.maxDistance = 6500;
+    this.orbitControls.maxDistance = 8800;
     this.orbitControls.screenSpacePanning = false;
     this.orbitControls.touches = {
       ONE: THREE.TOUCH.ROTATE,
