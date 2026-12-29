@@ -1,0 +1,11 @@
+services:
+  sosnovy-bor-3d:
+    build: .
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./src:/app/src:ro
+      - ./index.html:/app/index.html:ro
+      - ./vite.config.js:/app/vite.config.js:ro
+      - ./public:/app/public:ro
+    restart: unless-stopped
