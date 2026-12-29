@@ -3262,34 +3262,84 @@ function buildHyperLenta(b, sampler, emissiveMaterials) {
 }
 
 /**
- * Iconic 80-meter Soviet Space-Optics Test Tower "Vertikal" (Башня ГОИ / БУС, НИИ ОЭП) on Ustinsky (GOI) Cape!
+ * Photo-accurate Soviet Space-Optics Test Complex BUS "Vertikal" (БУС «Вертикаль» / Башня ГОИ, НИИ ОЭП):
+ * Built directly from the user's two photos:
+ * - Wide weathered reinforced-concrete podium wings (exact 17-vertex OSM footprint, 2 rows of dark square windows)
+ * - Side taller ribbed concrete annex wing (~26m, visible on the left of photo 2)
+ * - Massive ~52m-diameter, ~72m-tall fluted gray concrete CYLINDER with 13 floor seams & vertical columns of small dark square windows
+ * - Thin overhanging circular cornice + very shallow conical gray metal roof
+ * - Iconic twin black steel lattice H-frame tower structures ("horns" — 2 pairs of braced vertical steel trusses rising ~19m above the roof!)
  */
-function createGoiConcreteTowerMaterial() {
+function createGoiCylinderMaterial() {
+  const w = 1024;
+  const h = 512;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
+  c.width = w;
+  c.height = h;
   const ctx = c.getContext('2d');
 
-  ctx.fillStyle = '#adb0b3';
-  ctx.fillRect(0, 0, 256, 512);
+  // Weathered Soviet monolithic concrete base
+  ctx.fillStyle = '#9ea2a6';
+  ctx.fillRect(0, 0, w, h);
 
-  for (let y = 0; y < 512; y += 26) {
-    ctx.fillStyle = y % 52 === 0 ? 'rgba(90,94,99,0.22)' : 'rgba(130,134,138,0.16)';
-    ctx.fillRect(0, y, 256, 3);
-    ctx.fillStyle = 'rgba(70, 74, 78, 0.08)';
-    ctx.fillRect((y * 19) % 210, y + 3, 38, 18);
+  // Fine vertical concrete flutes / panel joints around the cylinder circumference
+  for (let x = 0; x < w; x += 16) {
+    ctx.fillStyle = x % 32 === 0 ? 'rgba(62, 66, 70, 0.22)' : 'rgba(225, 228, 232, 0.14)';
+    ctx.fillRect(x, 0, 3, h);
+    // Subtle vertical weathering variation per bay
+    const shade = ((x * 37) % 19) - 9;
+    ctx.fillStyle = shade > 0 ? `rgba(255,255,255,${shade * 0.005})` : `rgba(30,34,38,${-shade * 0.006})`;
+    ctx.fillRect(x + 3, 0, 13, h);
   }
 
-  ctx.fillStyle = '#92969b';
-  for (const rx of [0, 62, 124, 186, 244]) {
-    ctx.fillRect(rx, 0, 12, 512);
+  // Horizontal floor-slab pour seams (13 tiers matching user's photo)
+  const rows = 13;
+  const rowH = h / rows;
+  for (let r = 0; r < rows; r++) {
+    const y = Math.round(r * rowH);
+    ctx.fillStyle = 'rgba(55, 58, 62, 0.24)';
+    ctx.fillRect(0, y, w, 2);
   }
 
-  ctx.fillStyle = '#2d333b';
-  for (const wy of [44, 96, 174, 252, 330, 408, 460]) {
-    for (const wx of [22, 84, 146, 204]) {
-      ctx.fillRect(wx, wy, 28, 14);
+  // Signature vertical columns of small dark square technical windows (10 columns around circumference)
+  const cols = 10;
+  const colStep = w / cols;
+  ctx.fillStyle = '#242930';
+  for (let col = 0; col < cols; col++) {
+    const cx = Math.round((col + 0.5) * colStep);
+    for (let r = 0; r < rows; r++) {
+      // Skip an occasional bottom/top opening for natural industrial rhythm
+      if (r === 12 && col % 2 === 0) continue;
+      const wy = Math.round(r * rowH + rowH * 0.34);
+      ctx.fillRect(cx - 5, wy, 10, 12);
     }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
+}
+
+function createGoiPodiumMaterial() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#a4a8ac';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Concrete panel grid
+  ctx.fillStyle = 'rgba(65, 68, 72, 0.22)';
+  for (let x = 0; x < 256; x += 24) ctx.fillRect(x, 0, 2, 128);
+  ctx.fillRect(0, 62, 256, 2);
+
+  // 2 horizontal rows of dense dark square windows (seen clearly in photo 1!)
+  ctx.fillStyle = '#232830';
+  for (let x = 6; x < 248; x += 24) {
+    ctx.fillRect(x, 20, 13, 18);
+    ctx.fillRect(x, 76, 13, 18);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -3299,6 +3349,58 @@ function createGoiConcreteTowerMaterial() {
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
 }
 
+function createGoiTrussHorn(steelMat, beaconMat) {
+  // One pair of vertical black steel lattice towers braced together with horizontal truss crossbeams
+  // (matches both photo 1 end-on silhouette & photo 2 broadside twin-post H-frame silhouette!)
+  const frame = new THREE.Group();
+  const postSpread = 6.2; // distance between the 2 vertical posts in one pair
+  const hornH = 19.5;
+  const postW = 1.9;
+  const postD = 2.6;
+
+  for (const pz of [-postSpread * 0.5, postSpread * 0.5]) {
+    // Four corner vertical steel angle columns per lattice post
+    for (const dx of [-postW * 0.45, postW * 0.45]) {
+      for (const dz of [-postD * 0.45, postD * 0.45]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.32, hornH, 0.32), steelMat);
+        leg.position.set(dx, hornH * 0.5, pz + dz);
+        leg.castShadow = true;
+        frame.add(leg);
+      }
+    }
+    // Dense horizontal & diagonal lattice rungs inside each tower leg
+    for (let y = 2.0; y <= hornH - 1.5; y += 2.6) {
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(postW, 0.24, postD), steelMat);
+      rung.position.set(0, y, pz);
+      frame.add(rung);
+    }
+    // Slightly thicker solid dark steel head block at the top half (distinctive silhouette in photo 1!)
+    const upperCap = new THREE.Mesh(new THREE.BoxGeometry(postW * 0.86, 5.2, postD * 0.86), steelMat);
+    upperCap.position.set(0, hornH - 6.0, pz);
+    frame.add(upperCap);
+
+    // Twin short top prongs + red aviation warning beacon
+    for (const dz of [-0.65, 0.65]) {
+      const prong = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.2, 0.42), steelMat);
+      prong.position.set(0, hornH + 1.4, pz + dz);
+      frame.add(prong);
+    }
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), beaconMat);
+    bulb.position.set(0, hornH + 3.2, pz);
+    frame.add(bulb);
+  }
+
+  // Horizontal steel truss crossbeams linking the pair of vertical towers
+  for (const by of [6.5, 12.2]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.35, postSpread), steelMat);
+    beam.position.set(0, by, 0);
+    beam.castShadow = true;
+    frame.add(beam);
+  }
+
+  return frame;
+}
+
 function buildGoiVertikalTower(b, sampler, emissiveMaterials) {
   const group = new THREE.Group();
   group.name = 'GOIVertikalTower';
@@ -3306,70 +3408,69 @@ function buildGoiVertikalTower(b, sampler, emissiveMaterials) {
   const { cx, cz } = centroidAndRadius(b.points);
   const baseY = sampler.getLandElevation(cx, cz);
 
-  const concreteMat = createGoiConcreteTowerMaterial();
-  const baseWallMat = new THREE.MeshStandardMaterial({ color: 0xb5b8bb, roughness: 0.88 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x5c626b, roughness: 0.86 });
-  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.55, metalness: 0.4 });
-  const redMastMat = new THREE.MeshStandardMaterial({ color: 0xc93b2b, roughness: 0.5 });
+  const cylMat = createGoiCylinderMaterial();
+  const podiumMat = createGoiPodiumMaterial();
+  const concreteTrimMat = new THREE.MeshStandardMaterial({ color: 0xb6b9bc, roughness: 0.88 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x676d74, roughness: 0.82, metalness: 0.15 });
+  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x22272e, roughness: 0.55, metalness: 0.45 });
 
-  // 1. Exact 17-vertex OSM winged laboratory base around the tower (18m tall)
+  // 1. Exact 17-vertex OSM podium & winged laboratory base around the cylinder (14.5m tall, 2 window rows)
   group.add(
-    createCustomBuildingMesh(b.points, baseY, baseY - 4.0, 18.0, baseWallMat, roofMat, {
-      tileW: 14,
-      tileH: 14,
+    createCustomBuildingMesh(b.points, baseY, baseY - 4.0, 14.5, podiumMat, roofMat, {
+      tileW: 18,
+      tileH: 14.5,
       pitched: false,
     }),
   );
 
-  // 2. Cyclopean 80-meter monolithic central tower ("Башня ГОИ / Вертикаль") at wing junction (-2756, -1382)
-  const tx = -2756;
-  const tz = -1382;
+  // 2. Massive ~52m-diameter, ~72m-tall fluted concrete CYLINDER ("БУС Вертикаль") at center (-2758, -1385)
+  const tx = -2758;
+  const tz = -1385;
   const ty = sampler.getLandElevation(tx, tz);
   const tower = new THREE.Group();
   tower.position.set(tx, ty, tz);
-  tower.rotation.y = 0.14;
+  tower.rotation.y = 0.25;
 
-  const podium = new THREE.Mesh(new THREE.BoxGeometry(38, 28, 36), concreteMat);
-  podium.position.y = 14;
-  podium.castShadow = true;
-  podium.receiveShadow = true;
-  tower.add(podium);
+  const cylR = 25.5;
+  const cylH = 72.0;
 
-  const mainShaft = new THREE.Mesh(new THREE.BoxGeometry(26, 79, 26), concreteMat);
-  mainShaft.position.y = 39.5;
-  mainShaft.castShadow = true;
-  mainShaft.receiveShadow = true;
-  tower.add(mainShaft);
+  // Main giant concrete drum cylinder (32 smooth segments + textured flutes & 13 floors of small dark windows)
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(cylR, cylR, cylH, 32), cylMat);
+  drum.position.y = cylH * 0.5;
+  drum.castShadow = true;
+  drum.receiveShadow = true;
+  tower.add(drum);
 
-  for (const sx of [-13.4, 13.4]) {
-    for (const sz of [-13.4, 13.4]) {
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(3.2, 80.5, 3.2), baseWallMat);
-      pier.position.set(sx, 40.25, sz);
-      pier.castShadow = true;
-      tower.add(pier);
-    }
-  }
+  // Slightly wider low concrete base collar around the drum where it meets the podium
+  const baseCollar = new THREE.Mesh(new THREE.CylinderGeometry(cylR + 0.9, cylR + 0.9, 15.0, 32), podiumMat);
+  baseCollar.position.y = 7.5;
+  baseCollar.castShadow = true;
+  baseCollar.receiveShadow = true;
+  tower.add(baseCollar);
 
-  const sideWing = new THREE.Mesh(new THREE.BoxGeometry(12, 71, 16), concreteMat);
-  sideWing.position.set(-18.5, 35.5, -2);
-  sideWing.castShadow = true;
-  sideWing.receiveShadow = true;
-  tower.add(sideWing);
+  // Side taller rectangular ribbed concrete annex hall (~26m tall, visible on the left of photo 2)
+  const sideAnnex = new THREE.Mesh(new THREE.BoxGeometry(28, 26, 22), podiumMat);
+  sideAnnex.position.set(-cylR - 12, 13, -4);
+  sideAnnex.castShadow = true;
+  sideAnnex.receiveShadow = true;
+  tower.add(sideAnnex);
 
-  const collar = new THREE.Mesh(new THREE.BoxGeometry(29.5, 7.5, 29.5), baseWallMat);
-  collar.position.y = 75.5;
-  collar.castShadow = true;
-  tower.add(collar);
+  const annexPenthouse = new THREE.Mesh(new THREE.BoxGeometry(11, 3.2, 14), concreteTrimMat);
+  annexPenthouse.position.set(-cylR - 19, 27.6, -4);
+  tower.add(annexPenthouse);
 
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.4, 4.5, 16), darkSteelMat);
-  cap.position.y = 81.2;
-  cap.castShadow = true;
-  tower.add(cap);
+  // Thin overhanging circular roof cornice + very shallow conical gray metal roof (exact photo silhouette!)
+  const cornice = new THREE.Mesh(new THREE.CylinderGeometry(cylR + 1.5, cylR + 1.2, 0.9, 32), roofMat);
+  cornice.position.y = cylH + 0.45;
+  cornice.castShadow = true;
+  tower.add(cornice);
 
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.75, 14, 6), redMastMat);
-  mast.position.y = 88.5;
-  tower.add(mast);
+  const shallowCone = new THREE.Mesh(new THREE.CylinderGeometry(10.5, cylR + 1.3, 2.8, 32), roofMat);
+  shallowCone.position.y = cylH + 2.3;
+  shallowCone.castShadow = true;
+  tower.add(shallowCone);
 
+  // Glowing red aviation warning beacons at the tips of the rooftop steel frames
   const beaconMat = new THREE.MeshStandardMaterial({
     color: 0xff3b2f,
     emissive: 0xff2211,
@@ -3378,17 +3479,12 @@ function buildGoiVertikalTower(b, sampler, emissiveMaterials) {
   });
   emissiveMaterials.push({ mat: beaconMat, sunset: 2.4, night: 4.0 });
 
-  for (const [bx, by, bz] of [
-    [0, 95.8, 0],
-    [-14.2, 80.2, -14.2],
-    [14.2, 80.2, -14.2],
-    [-14.2, 80.2, 14.2],
-    [14.2, 80.2, 14.2],
-  ]) {
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), beaconMat);
-    bulb.position.set(bx, by, bz);
-    tower.add(bulb);
-  }
+  // Iconic twin rooftop black steel lattice H-frame towers ("horns", ±11.5m from center!)
+  const hornLeft = createGoiTrussHorn(darkSteelMat, beaconMat);
+  hornLeft.position.set(-11.5, cylH + 2.2, 0);
+  const hornRight = createGoiTrussHorn(darkSteelMat, beaconMat);
+  hornRight.position.set(11.5, cylH + 2.2, 0);
+  tower.add(hornLeft, hornRight);
 
   group.add(tower);
   return group;

@@ -48,8 +48,8 @@ export const CAMERA_PRESETS = {
     lookAt: new THREE.Vector3(-1903, 22, -212),
   },
   goi: {
-    pos: new THREE.Vector3(-2360, 115, -1040),
-    lookAt: new THREE.Vector3(-2756, 48, -1382),
+    pos: new THREE.Vector3(-2540, 86, -1160),
+    lookAt: new THREE.Vector3(-2758, 52, -1385),
   },
   lenta: {
     pos: new THREE.Vector3(-1712, 26, -2082),
