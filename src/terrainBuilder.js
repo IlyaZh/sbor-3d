@@ -82,28 +82,28 @@ function kotlovanDeltaY(x, z) {
   const sd = signedDistToKotlovan(x, z);
   if (sd >= 26) return 0;
 
-  // Natural wind-sculpted dune undulations around the high rim (slightly taller on NW & S crests per Terrarium DEM)
-  const northWestBoost = THREE.MathUtils.clamp((-x - z) / 260, -0.1, 0.25);
+  // Natural wind-sculpted dune undulations around the high rim (adds crisp relief on top of Terrarium z=12 DEM)
+  const northWestBoost = THREE.MathUtils.clamp((-x - z) / 260, -0.1, 0.22);
   const rimWave =
     0.92 +
     northWestBoost +
     0.16 * Math.sin(x * 0.045 + z * 0.032) +
     0.12 * Math.cos(x * 0.078 - z * 0.055);
-  const rimHeight = 8.2 * rimWave; // ~7.5..10m tall sand dune ridge above street level!
+  const rimHeight = 6.0 * rimWave; // rises +5.5..7m above surrounding streets (~25-27m ASL crest)
 
   if (sd < 0) {
-    // Inside the elevated dune crater: steep white-sand slopes drop ~7.5-9m from the high rim down to the bowl floor (~street level +1m)
+    // Inside the elevated dune crater: steep white-sand slopes drop ~8.5-9.5m from the high rim down to the bowl floor
     const inward = -sd;
     const slopeT = THREE.MathUtils.smoothstep(inward, 0, 34);
     const bowlCurve = Math.pow(slopeT, 0.82);
     const floorRipple =
       (Math.sin(x * 0.08 + z * 0.06) * 0.35 + Math.cos(x * 0.13 - z * 0.09) * 0.22) *
       THREE.MathUtils.smoothstep(inward, 4, 22);
-    const floorLevel = 0.8; // sits roughly level with / slightly above surrounding streets, ~8m below the dune rim
+    const floorLevel = -2.4; // crisp crater floor (~15-16m ASL), ~8.5-9.5m below the sandy pine rim
     return rimHeight - (rimHeight - floorLevel) * bowlCurve + floorRipple;
   }
 
-  // Outside the sand bowl (0..26m): climb UP from street level (0m at sd=26m) to the tall sandy pine rim (+8..9.5m at sd=0..5m)
+  // Outside the sand bowl (0..26m): climb UP from street level (0m at sd=26m) to the tall sandy pine rim
   const outerClimb = 1 - THREE.MathUtils.smoothstep(sd, 2.5, 25.5);
   const crestRounding = 0.96 + 0.06 * Math.sin(THREE.MathUtils.clamp(sd / 5.5, 0, 1) * Math.PI);
   return rimHeight * outerClimb * crestRounding;
@@ -221,11 +221,14 @@ export class ElevationSampler {
 }
 
 /**
- * Paint forests, parks, sandy beaches, coastal shoreline, parkings, and footpaths
- * onto a crisp 2048x2048 draped CanvasTexture (zero z-fighting on sloped DEM terrain!).
+ * Paint meadows, wetlands, forests, parks, sandy beaches/dunes, parkings, sports stadiums/pitches,
+ * and footpaths onto a crisp draped CanvasTexture (4096x4096 on desktop, 2048x2048 on mobile).
  */
 function createDrapedGroundTexture(data, bounds) {
-  const size = 2048;
+  const isCompactDevice =
+    typeof window !== 'undefined' &&
+    (window.innerWidth <= 768 || window.matchMedia('(pointer: coarse)').matches);
+  const size = isCompactDevice ? 2048 : 4096;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -277,11 +280,35 @@ function createDrapedGroundTexture(data, bounds) {
     }
   };
 
+  // 0. Urban lawns, meadows & recreation grounds (brings residential courtyards & outskirts alive!)
+  const rawMeadows = data.meadows || [];
+  fillPolygons(
+    rawMeadows.filter((m) => m.kind === 'meadow'),
+    '#aec89a',
+  );
+  fillPolygons(
+    rawMeadows.filter((m) => m.kind !== 'meadow'),
+    '#bdd4ab',
+  );
+
+  // 0b. Wetlands, marshes & coastal scrub along Kovashi River and Gulf of Finland
+  const rawWetlands = data.wetlands || [];
+  fillPolygons(
+    rawWetlands.filter((w) => w.kind === 'scrub' || w.kind === 'heath'),
+    '#8ea879',
+  );
+  fillPolygons(
+    rawWetlands.filter((w) => w.kind === 'wetland' || w.kind === 'marsh'),
+    '#7b9a84',
+    '#668572',
+    Math.max(1, size / 2048),
+  );
+
   // 1. Forests & woods
   const rawForests = data.forests || [];
   fillPolygons(
     rawForests.filter((f) => f.kind !== 'park'),
-    '#79a172',
+    '#769e6f',
   );
 
   // 2. Urban parks (brighter sage green)
@@ -307,18 +334,61 @@ function createDrapedGroundTexture(data, bounds) {
     }
   }
 
-  // 4. Real OSM beaches & dunes
+  // 4. Real OSM beaches, dunes & inland sand areas
   fillPolygons(data.beaches || [], '#e5d8bc');
+  fillPolygons(data.sand || [], '#efe7d4');
 
   // 5. Parking lots
-  fillPolygons(data.parkings || [], '#9da2a8', '#838990', 1.2);
+  fillPolygons(data.parkings || [], '#9da2a8', '#838990', Math.max(1.2, size / 1800));
+
+  // 5b. Sports stadiums, running tracks, football pitches, courts & playgrounds
+  const rawPitches = data.pitches || [];
+  if (rawPitches.length > 0) {
+    const lw = Math.max(1.1, size / 2048);
+    // Running tracks & stadium ovals (terracotta)
+    fillPolygons(
+      rawPitches.filter((p) => p.kind === 'track' || p.kind === 'stadium'),
+      '#c77157',
+      '#e8ddd6',
+      lw,
+    );
+    // Playgrounds (warm sand/rubber surface)
+    fillPolygons(
+      rawPitches.filter((p) => p.kind === 'playground'),
+      '#dec296',
+      '#c4a87d',
+      lw * 0.9,
+    );
+    // Tennis / basketball / volleyball courts
+    fillPolygons(
+      rawPitches.filter(
+        (p) =>
+          p.kind === 'pitch' &&
+          /tennis|basketball|volleyball|skateboard|ice/i.test(p.sport || ''),
+      ),
+      '#6892ad',
+      '#edf2f7',
+      lw,
+    );
+    // Football / soccer & general turf sports pitches
+    fillPolygons(
+      rawPitches.filter(
+        (p) =>
+          p.kind === 'pitch' &&
+          !/tennis|basketball|volleyball|skateboard|ice/i.test(p.sport || ''),
+      ),
+      '#6bb05f',
+      '#f1f5f0',
+      lw,
+    );
+  }
 
   // 6. Footways & cycleways (crisp warm stone paths)
   if (data.footways && data.footways.length > 0) {
     ctx.strokeStyle = '#c9c3b6';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(1.1, (2.2 / spanX) * size);
+    ctx.lineWidth = Math.max(1.2, (2.2 / spanX) * size);
     ctx.beginPath();
     for (const pts of data.footways) {
       if (!pts || pts.length < 2) continue;
@@ -352,9 +422,9 @@ export function buildTerrain(data, sampler, bounds) {
   const centerX = (minX + maxX) * 0.5;
   const centerZ = (minZ + maxZ) * 0.5;
 
-  // Main DEM terrain mesh
-  const segX = 130;
-  const segZ = 170;
+  // Main high-res DEM terrain mesh (matches 160x240 Terrarium DEM ~37-44m spacing!)
+  const segX = 180;
+  const segZ = 260;
   const geom = new THREE.PlaneGeometry(width, depth, segX, segZ);
   geom.rotateX(-Math.PI / 2);
 
@@ -1038,8 +1108,8 @@ export function buildKotlovan(data, sampler, cutRect) {
   const centerX = (minX + maxX) * 0.5;
   const centerZ = (minZ + maxZ) * 0.5;
 
-  // Subdivide each removed coarse DEM cell into 24x24 fine cells (~2.2m resolution!) so borders stitch with 0 gaps
-  const sub = 24;
+  // Subdivide each removed coarse DEM cell into 16x16 fine cells (~2.3m resolution!) so borders stitch with 0 gaps
+  const sub = 16;
   const cols = cellsX * sub;
   const rows = cellsZ * sub;
   const cellW = width / cellsX;
