@@ -1447,8 +1447,10 @@ export function buildCityScene(scene, data) {
   ].map((l) => ({
     ...l,
     y:
-      Math.max(sampler.getBaseElevation(l.x, l.z), sampler.getLandElevation(l.x, l.z)) +
-      (l.kind === 'landmark' ? 40 : l.kind === 'street' ? 18 : 28),
+      (l.yOffset
+        ? sampler.getLandElevation(l.x, l.z) + l.yOffset
+        : Math.max(sampler.getBaseElevation(l.x, l.z), sampler.getLandElevation(l.x, l.z)) +
+          (l.kind === 'landmark' ? 40 : l.kind === 'street' ? 18 : 28)),
   }));
 
   return {

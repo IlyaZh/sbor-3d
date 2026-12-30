@@ -11,6 +11,10 @@ export const CAMERA_PRESETS = {
     pos: new THREE.Vector3(-485, 62, -1235),
     lookAt: new THREE.Vector3(-395, 16, -1065),
   },
+  mom_archie: {
+    pos: new THREE.Vector3(-447.0, 17.25, -1119.6),
+    lookAt: new THREE.Vector3(-445.1, 16.52, -1115.1),
+  },
   andersengrad: {
     pos: new THREE.Vector3(166, 28, 58),
     lookAt: new THREE.Vector3(208, 10, 26),
@@ -61,14 +65,15 @@ export const CAMERA_PRESETS = {
   },
 };
 
-const TOUR_STOPS = Object.keys(CAMERA_PRESETS);
+// Keep macro Auto-Tour flying smoothly between neighborhood/landmark vistas
+const TOUR_STOPS = Object.keys(CAMERA_PRESETS).filter((k) => k !== 'mom_archie');
 
 export const DEFAULT_CAMERA_POS = CAMERA_PRESETS.center.pos;
 export const DEFAULT_CAMERA_LOOK_AT = CAMERA_PRESETS.center.lookAt;
 
 const BASE_FLY_SPEED = 135;
 const BOOST_MULTIPLIER = 3.2;
-const MIN_CLEARANCE = 3.5;
+const MIN_CLEARANCE = 1.55;
 const MAX_ALTITUDE = 4000;
 
 export class CameraController {
@@ -90,6 +95,25 @@ export class CameraController {
     this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
     this.velocity = new THREE.Vector3();
 
+    // Frame-synchronized, exponentially-smoothed multi-touch state for Orbit mode (eliminates 2-finger jitter!)
+    this._orbitTouches = new Map();
+    this._orbitTouchAnchorDirty = true;
+    this._postMultiTouchCooldown = 0;
+    this._prevTouchX = 0;
+    this._prevTouchY = 0;
+    this._filteredCx = 0;
+    this._filteredCy = 0;
+    this._filteredSpread = 0;
+    this._prevCx = 0;
+    this._prevCy = 0;
+    this._prevSpread = 0;
+    this._touchThetaDelta = 0;
+    this._touchPhiDelta = 0;
+    this._touchZoomLog = 0;
+    this._touchPanOffset = new THREE.Vector3();
+    this._spherical = new THREE.Spherical();
+    this._sphOffset = new THREE.Vector3();
+
     // Smooth fly-to transition & nearest-neighbor Auto-Tour state
     this.flight = null;
     this.tourActive = false;
@@ -109,12 +133,14 @@ export class CameraController {
     this.orbitControls.enableDamping = true;
     this.orbitControls.dampingFactor = 0.07;
     this.orbitControls.maxPolarAngle = Math.PI / 2 - 0.015;
-    this.orbitControls.minDistance = 16;
+    this.orbitControls.minDistance = 2.6;
     this.orbitControls.maxDistance = 8800;
     this.orbitControls.screenSpacePanning = false;
+    // Disable OrbitControls' raw per-pointer touch handler (which jitters when 2 fingers fire alternating events
+    // and applies undamped zoom); we handle touch Orbit/Pan/Zoom once per frame with exponential smoothing instead!
     this.orbitControls.touches = {
-      ONE: THREE.TOUCH.ROTATE,
-      TWO: THREE.TOUCH.DOLLY_PAN,
+      ONE: null,
+      TWO: null,
     };
     this.orbitControls.enabled = false;
     this.orbitControls.addEventListener('start', () => {
@@ -171,12 +197,20 @@ export class CameraController {
       this.keys.clear();
       this.setTouchMove(0, 0, 0, false);
       this._touchLookPointerId = null;
+      this._orbitTouches.clear();
+      this._orbitTouchAnchorDirty = true;
     };
 
     this._onCanvasPointerDown = (e) => {
-      if (this.mode !== 'fly') return;
       if (e.pointerType === 'touch') {
-        if (this._touchLookPointerId === null) {
+        if (this.mode === 'orbit') {
+          this._orbitTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          this._syncOrbitTouchAnchors();
+          this.stopTour();
+          this.flight = null;
+          return;
+        }
+        if (this.mode === 'fly' && this._touchLookPointerId === null) {
           this._touchLookPointerId = e.pointerId;
           this._touchLookPrev.x = e.clientX;
           this._touchLookPrev.y = e.clientY;
@@ -185,7 +219,7 @@ export class CameraController {
         }
         return;
       }
-      if (e.pointerType === 'mouse' && e.button === 0 && !this.flyControls.isLocked) {
+      if (this.mode === 'fly' && e.pointerType === 'mouse' && e.button === 0 && !this.flyControls.isLocked) {
         try {
           this.flyControls.lock();
         } catch {
@@ -195,6 +229,13 @@ export class CameraController {
     };
 
     this._onCanvasPointerMove = (e) => {
+      if (e.pointerType === 'touch' && this._orbitTouches.has(e.pointerId)) {
+        // Record latest finger coords only; sampling happens once per frame in update() so 2 fingers never fight!
+        const rec = this._orbitTouches.get(e.pointerId);
+        rec.x = e.clientX;
+        rec.y = e.clientY;
+        return;
+      }
       if (this.mode !== 'fly' || e.pointerId !== this._touchLookPointerId) return;
       const dx = e.clientX - this._touchLookPrev.x;
       const dy = e.clientY - this._touchLookPrev.y;
@@ -212,6 +253,15 @@ export class CameraController {
     };
 
     this._onCanvasPointerUp = (e) => {
+      if (this._orbitTouches.has(e.pointerId)) {
+        const wasMulti = this._orbitTouches.size >= 2;
+        this._orbitTouches.delete(e.pointerId);
+        this._syncOrbitTouchAnchors();
+        if (wasMulti) {
+          // Brief grace window when lifting 2 fingers so the trailing finger doesn't flick single-finger rotation
+          this._postMultiTouchCooldown = 0.09;
+        }
+      }
       if (e.pointerId === this._touchLookPointerId) {
         this._touchLookPointerId = null;
       }
@@ -237,12 +287,42 @@ export class CameraController {
     }
   }
 
+  _syncOrbitTouchAnchors() {
+    const count = this._orbitTouches.size;
+    if (count === 1) {
+      const p = this._orbitTouches.values().next().value;
+      this._prevTouchX = p.x;
+      this._prevTouchY = p.y;
+      this._orbitTouchAnchorDirty = false;
+    } else if (count >= 2) {
+      const it = this._orbitTouches.values();
+      const p1 = it.next().value;
+      const p2 = it.next().value;
+      this._filteredCx = this._prevCx = (p1.x + p2.x) * 0.5;
+      this._filteredCy = this._prevCy = (p1.y + p2.y) * 0.5;
+      this._filteredSpread = this._prevSpread = Math.max(24, Math.hypot(p1.x - p2.x, p1.y - p2.y));
+      this._orbitTouchAnchorDirty = false;
+    } else {
+      this._orbitTouchAnchorDirty = true;
+    }
+  }
+
+  _clearTouchInertia() {
+    this._orbitTouches.clear();
+    this._orbitTouchAnchorDirty = true;
+    this._touchThetaDelta = 0;
+    this._touchPhiDelta = 0;
+    this._touchZoomLog = 0;
+    this._touchPanOffset.set(0, 0, 0);
+  }
+
   setMode(newMode) {
     if (newMode !== 'fly' && newMode !== 'orbit') return;
     this.mode = newMode;
     this.keys.clear();
     this.setTouchMove(0, 0, 0, false);
     this._touchLookPointerId = null;
+    this._clearTouchInertia();
     this.velocity.set(0, 0, 0);
 
     if (newMode === 'orbit') {
@@ -291,6 +371,7 @@ export class CameraController {
     if (this.flyControls.isLocked) {
       this.flyControls.unlock();
     }
+    this._clearTouchInertia();
     this.velocity.set(0, 0, 0);
 
     // Derive current look-at point along gaze vector so interpolation never jerks
@@ -319,6 +400,7 @@ export class CameraController {
 
   focusViewImmediate(pos, lookAt) {
     this.flight = null;
+    this._clearTouchInertia();
     this.velocity.set(0, 0, 0);
     this.camera.position.copy(pos);
     this.camera.lookAt(lookAt);
@@ -441,7 +523,10 @@ export class CameraController {
     const minY = this.getGroundY(this.camera.position.x, this.camera.position.z) + MIN_CLEARANCE;
 
     if (this.mode === 'orbit') {
-      this.orbitControls.update();
+      this._updateSmoothedTouchOrbit(dt);
+      if (this._orbitTouches.size === 0) {
+        this.orbitControls.update();
+      }
       if (this.camera.position.y < minY) {
         this.camera.position.y = minY;
       }
@@ -494,5 +579,148 @@ export class CameraController {
 
     this.camera.position.addScaledVector(this.velocity, dt);
     this.camera.position.y = THREE.MathUtils.clamp(this.camera.position.y, minY, MAX_ALTITUDE);
+  }
+
+  /**
+   * Frame-synchronized, two-stage smoothed multi-touch Orbit / Pan / Zoom:
+   * 1. Reads all active fingers together once per frame (prevents alternating-pointer distance oscillation).
+   * 2. Low-pass filters 2-finger midpoint & spread to strip capacitive digitizer noise.
+   * 3. Applies exponential damping to rotation, ground-plane pan, AND logarithmic pinch-zoom.
+   */
+  _updateSmoothedTouchOrbit(dt) {
+    if (this._postMultiTouchCooldown > 0) {
+      this._postMultiTouchCooldown = Math.max(0, this._postMultiTouchCooldown - dt);
+    }
+
+    const count = this._orbitTouches.size;
+    const viewH = Math.max(240, this.domElement.clientHeight || window.innerHeight || 600);
+    const target = this.orbitControls.target;
+
+    if (count === 1 && this._postMultiTouchCooldown <= 0) {
+      const p = this._orbitTouches.values().next().value;
+      if (this._orbitTouchAnchorDirty) {
+        this._prevTouchX = p.x;
+        this._prevTouchY = p.y;
+        this._orbitTouchAnchorDirty = false;
+      } else {
+        const dx = p.x - this._prevTouchX;
+        const dy = p.y - this._prevTouchY;
+        this._prevTouchX = p.x;
+        this._prevTouchY = p.y;
+        this._touchThetaDelta -= (dx / viewH) * Math.PI * 1.8;
+        this._touchPhiDelta -= (dy / viewH) * Math.PI * 1.5;
+      }
+    } else if (count >= 2) {
+      const it = this._orbitTouches.values();
+      const p1 = it.next().value;
+      const p2 = it.next().value;
+      const rawCx = (p1.x + p2.x) * 0.5;
+      const rawCy = (p1.y + p2.y) * 0.5;
+      const rawSpread = Math.max(24, Math.hypot(p1.x - p2.x, p1.y - p2.y));
+
+      if (this._orbitTouchAnchorDirty) {
+        this._filteredCx = this._prevCx = rawCx;
+        this._filteredCy = this._prevCy = rawCy;
+        this._filteredSpread = this._prevSpread = rawSpread;
+        this._orbitTouchAnchorDirty = false;
+      } else {
+        // Stage 1: low-pass filter finger centroid & spread to suppress screen digitizer micro-jitter
+        const inAlpha = 1 - Math.exp(-15 * dt);
+        this._filteredCx += (rawCx - this._filteredCx) * inAlpha;
+        this._filteredCy += (rawCy - this._filteredCy) * inAlpha;
+        this._filteredSpread += (rawSpread - this._filteredSpread) * inAlpha;
+
+        const panDx = this._filteredCx - this._prevCx;
+        const panDy = this._filteredCy - this._prevCy;
+        const oldSpread = this._prevSpread;
+        const dSpread = this._filteredSpread - oldSpread;
+
+        this._prevCx = this._filteredCx;
+        this._prevCy = this._filteredCy;
+        this._prevSpread = this._filteredSpread;
+
+        // Ground-plane horizontal pan scaled to current view depth
+        const dist = Math.max(20, this.camera.position.distanceTo(target));
+        const fovRad = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+        const worldPerPx = (2 * dist * Math.tan(fovRad)) / viewH;
+
+        let fx = target.x - this.camera.position.x;
+        let fz = target.z - this.camera.position.z;
+        const fLen = Math.hypot(fx, fz);
+        if (fLen > 1e-4) {
+          fx /= fLen;
+          fz /= fLen;
+        } else {
+          fx = 0;
+          fz = -1;
+        }
+        const rx = -fz;
+        const rz = fx;
+        const sinPitch = THREE.MathUtils.clamp((this.camera.position.y - target.y) / dist, 0.42, 1.0);
+        const depthScale = 1 / sinPitch;
+
+        this._touchPanOffset.x += (-rx * panDx + fx * panDy * depthScale) * worldPerPx;
+        this._touchPanOffset.z += (-rz * panDx + fz * panDy * depthScale) * worldPerPx;
+
+        // Pinch zoom with deadband against parallel 2-finger pan tremor
+        const panMag = Math.hypot(panDx, panDy);
+        if (Math.abs(dSpread) > 0.85 || (panMag < 0.65 && Math.abs(dSpread) > 0.22)) {
+          this._touchZoomLog += Math.log(oldSpread / this._filteredSpread) * 1.05;
+        }
+      }
+    }
+
+    // Stage 2: apply exponentially damped residuals (gives silky inertia & zero frame-to-frame spikes)
+    const hasResidual =
+      Math.abs(this._touchThetaDelta) > 1e-5 ||
+      Math.abs(this._touchPhiDelta) > 1e-5 ||
+      Math.abs(this._touchZoomLog) > 1e-5 ||
+      this._touchPanOffset.lengthSq() > 1e-4;
+
+    if (!hasResidual) return;
+
+    const damp = 1 - Math.exp(-10.5 * dt);
+
+    if (this._touchPanOffset.lengthSq() > 1e-5) {
+      const stepX = this._touchPanOffset.x * damp;
+      const stepZ = this._touchPanOffset.z * damp;
+      target.x += stepX;
+      target.z += stepZ;
+      this.camera.position.x += stepX;
+      this.camera.position.z += stepZ;
+      this._touchPanOffset.multiplyScalar(1 - damp);
+
+      // Gently keep the orbit target resting on the terrain surface as you glide over hills
+      const groundTargetY = this.getGroundY(target.x, target.z);
+      const dyTarget = (groundTargetY - target.y) * Math.min(1, dt * 6);
+      target.y += dyTarget;
+      this.camera.position.y += dyTarget;
+    }
+
+    this._sphOffset.copy(this.camera.position).sub(target);
+    this._spherical.setFromVector3(this._sphOffset);
+
+    this._spherical.theta += this._touchThetaDelta * damp;
+    this._touchThetaDelta *= 1 - damp;
+
+    this._spherical.phi = THREE.MathUtils.clamp(
+      this._spherical.phi + this._touchPhiDelta * damp,
+      0.08,
+      this.orbitControls.maxPolarAngle,
+    );
+    this._touchPhiDelta *= 1 - damp;
+
+    this._spherical.radius = THREE.MathUtils.clamp(
+      this._spherical.radius * Math.exp(this._touchZoomLog * damp),
+      this.orbitControls.minDistance,
+      this.orbitControls.maxDistance,
+    );
+    this._touchZoomLog *= 1 - damp;
+
+    this._spherical.makeSafe();
+    this._sphOffset.setFromSpherical(this._spherical);
+    this.camera.position.copy(target).add(this._sphOffset);
+    this.camera.lookAt(target);
+    this._currentLookAt.copy(target);
   }
 }

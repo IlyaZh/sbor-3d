@@ -2629,8 +2629,382 @@ function buildGeroevHomeDistrict(
 }
 
 /**
- * Weathered wooden plank walkway texture for the Kovashi River suspension bridge.
+ * Heartfelt custom 3D diorama figurine of Mom & Archie (Jack Russell Terrier)
+ * right opposite the rightmost entrance of пр. Героев, 29 facing проезд Военных Строителей (behind Героев 74),
+ * sculpted directly from the user's family photo!
+ * Includes:
+ * - Mom in her light-mint coat, burgundy turtleneck, blue jeans, chestnut bob haircut, red shoulder handbag,
+ *   yellow-blue shopping bag, and orange-red retractable leash handle
+ * - Archie (white & chestnut-brown Jack Russell Terrier) on the grass in front of the sidewalk, head turned to camera,
+ *   wagging upright tail, taut red leash, and the two little stones by his front paws
+ * - Sidewalk strip + background parked dark-graphite SUV (left of porch) & maroon-gray minivan (right of porch)!
  */
+function buildMomAndArchieDiorama(sampler) {
+  const group = new THREE.Group();
+  group.name = 'MomAndArchie';
+
+  // Exact geometry of the RIGHTMOST front stairwell entrance of пр. Героев, 29 when viewing from проезд Военных Строителей:
+  // Entrance center E = (-435.17, -1098.15), outward normal N = (-0.407, -0.914), viewer's RIGHT along facade R = (-0.914, 0.407)
+  const ex = -435.17;
+  const ez = -1098.15;
+  const nx = -0.407;
+  const nz = -0.914;
+  const rx = -0.914;
+  const rz = 0.407;
+  const faceAngle = Math.atan2(nx, nz); // local +Z faces photographer; local +X is viewer's RIGHT!
+
+  // 1. Foreground & middle green autumn lawn strips + light-gray asphalt sidewalk ribbon (exact 3-band ground from photo!)
+  const swX = ex + nx * 19.5 + rx * 2.2;
+  const swZ = ez + nz * 19.5 + rz * 2.2;
+  const swY = sampler.getLandElevation(swX, swZ);
+
+  const grassMat = new THREE.MeshStandardMaterial({ color: 0x6f8554, roughness: 0.96 });
+  const frontLawn = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.05, 5.2), grassMat);
+  frontLawn.position.set(swX + nx * 3.5, swY + 0.015, swZ + nz * 3.5);
+  frontLawn.rotation.y = faceAngle;
+  frontLawn.receiveShadow = true;
+
+  const midLawn = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.05, 4.6), grassMat);
+  midLawn.position.set(swX - nx * 3.2, swY + 0.02, swZ - nz * 3.2);
+  midLawn.rotation.y = faceAngle;
+  midLawn.receiveShadow = true;
+
+  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xc2c6cb, roughness: 0.9 });
+  const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.08, 2.2), sidewalkMat);
+  sidewalk.position.set(swX, swY + 0.04, swZ);
+  sidewalk.rotation.y = faceAngle;
+  sidewalk.receiveShadow = true;
+  group.add(frontLawn, midLawn, sidewalk);
+
+  // 2. Background parked cars matching the photo behind Mom:
+  // Viewer's LEFT (by the concrete entrance porch): dark-graphite BMW X6 parked nose-in toward the entrance
+  const bmwX = ex + nx * 5.6 - rx * 1.1;
+  const bmwZ = ez + nz * 5.6 - rz * 1.1;
+  const bmwY = sampler.getLandElevation(bmwX, bmwZ);
+  const bmw = new THREE.Group();
+  bmw.position.set(bmwX, bmwY, bmwZ);
+  bmw.rotation.y = faceAngle;
+  const darkCarMat = new THREE.MeshStandardMaterial({ color: 0x2c3338, roughness: 0.35, metalness: 0.45 });
+  const glassCarMat = new THREE.MeshStandardMaterial({ color: 0x1b242e, roughness: 0.2, metalness: 0.5 });
+  const tailLightMat = new THREE.MeshStandardMaterial({ color: 0xc82828, emissive: 0x661010, roughness: 0.3 });
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.6 });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.85 });
+
+  const bmwBody = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.82, 4.55), darkCarMat);
+  bmwBody.position.y = 0.66;
+  bmwBody.castShadow = true;
+  const bmwCabin = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.56, 2.35), glassCarMat);
+  bmwCabin.position.set(0, 1.28, -0.15);
+  const bmwTailL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, 0.08), tailLightMat);
+  bmwTailL.position.set(-0.66, 0.84, 2.28);
+  const bmwTailR = bmwTailL.clone();
+  bmwTailR.position.x = 0.66;
+  const bmwPlate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.13, 0.08), plateMat);
+  bmwPlate.position.set(0, 0.78, 2.29);
+  bmw.add(bmwBody, bmwCabin, bmwTailL, bmwTailR, bmwPlate);
+  for (const [wx, wz] of [[-0.92, -1.42], [0.92, -1.42], [-0.92, 1.42], [0.92, 1.42]]) {
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12), wheelMat);
+    wh.rotation.z = Math.PI / 2;
+    wh.position.set(wx, 0.34, wz);
+    bmw.add(wh);
+  }
+  group.add(bmw);
+
+  // Viewer's RIGHT: maroon-red & gray minivan parked sideways along the driveway (with cheerful cartoon window decal!)
+  const vanX = ex + nx * 8.0 + rx * 5.6;
+  const vanZ = ez + nz * 8.0 + rz * 5.6;
+  const vanY = sampler.getLandElevation(vanX, vanZ);
+  const van = new THREE.Group();
+  van.position.set(vanX, vanY, vanZ);
+  van.rotation.y = faceAngle;
+  const vanRedMat = new THREE.MeshStandardMaterial({ color: 0xa62c34, roughness: 0.45, metalness: 0.25 });
+  const vanGrayMat = new THREE.MeshStandardMaterial({ color: 0x82888e, roughness: 0.6 });
+  const vanDecalMat = new THREE.MeshStandardMaterial({ color: 0xf4ce48, roughness: 0.5 });
+
+  const vanLower = new THREE.Mesh(new THREE.BoxGeometry(4.45, 0.52, 1.82), vanGrayMat);
+  vanLower.position.y = 0.54;
+  vanLower.castShadow = true;
+  const vanUpper = new THREE.Mesh(new THREE.BoxGeometry(4.35, 0.96, 1.78), vanRedMat);
+  vanUpper.position.y = 1.26;
+  vanUpper.castShadow = true;
+  const vanWin = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.46, 1.81), glassCarMat);
+  vanWin.position.set(0.15, 1.38, 0);
+  const vanCartoon = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.34, 1.83), vanDecalMat);
+  vanCartoon.position.set(-0.85, 1.34, 0);
+  van.add(vanLower, vanUpper, vanWin, vanCartoon);
+  for (const [wx, wz] of [[-1.35, -0.88], [1.35, -0.88], [-1.35, 0.88], [1.35, 0.88]]) {
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12), wheelMat);
+    wh.rotation.x = Math.PI / 2;
+    wh.position.set(wx, 0.32, wz);
+    van.add(wh);
+  }
+  group.add(van);
+
+  // 3. MOM figurine standing on the sidewalk!
+  const momX = swX;
+  const momZ = swZ;
+  const momY = swY + 0.08;
+  const mom = new THREE.Group();
+  mom.position.set(momX, momY, momZ);
+  mom.rotation.y = faceAngle;
+
+  const mintCoatMat = new THREE.MeshStandardMaterial({ color: 0xbbe4e0, roughness: 0.72 });
+  const burgundyMat = new THREE.MeshStandardMaterial({ color: 0x6e1d30, roughness: 0.78 });
+  const jeansMat = new THREE.MeshStandardMaterial({ color: 0x38679a, roughness: 0.82 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x343238, roughness: 0.75 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4cab0, roughness: 0.65 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x5c251e, roughness: 0.75 });
+  const redBagMat = new THREE.MeshStandardMaterial({ color: 0xd92328, roughness: 0.48 });
+  const yellowBagMat = new THREE.MeshStandardMaterial({ color: 0xf5d11e, roughness: 0.55 });
+  const blueBagAccentMat = new THREE.MeshStandardMaterial({ color: 0x4b87d8, roughness: 0.55 });
+  const leashMat = new THREE.MeshStandardMaterial({ color: 0xe94832, roughness: 0.5 });
+
+  // Shoes & blue jeans legs
+  for (const side of [-1, 1]) {
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.07, 0.22), shoeMat);
+    shoe.position.set(side * 0.095, 0.035, 0.04);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.074, 0.74, 10), jeansMat);
+    leg.position.set(side * 0.095, 0.42, 0);
+    leg.castShadow = true;
+    mom.add(shoe, leg);
+  }
+
+  // Burgundy turtleneck sweater clearly visible down the center of the open mint coat!
+  const sweater = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.185, 0.64, 12), burgundyMat);
+  sweater.scale.set(1.05, 1, 0.88);
+  sweater.position.set(0, 1.08, 0.02);
+  sweater.castShadow = true;
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.086, 0.095, 10), burgundyMat);
+  collar.position.set(0, 1.425, 0.015);
+  mom.add(sweater, collar);
+
+  // Open light-mint knee-length coat (back & sides, leaving center burgundy front open!)
+  const coatBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.82, 0.18), mintCoatMat);
+  coatBack.position.set(0, 1.0, -0.05);
+  coatBack.castShadow = true;
+  mom.add(coatBack);
+
+  for (const side of [-1, 1]) {
+    const frontPanel = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.81, 0.14), mintCoatMat);
+    frontPanel.position.set(side * 0.165, 1.0, 0.06);
+    frontPanel.rotation.y = -side * 0.15;
+    frontPanel.castShadow = true;
+    mom.add(frontPanel);
+
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.062, 0.34, 8), mintCoatMat);
+    upperArm.position.set(side * 0.235, 1.22, 0.02);
+    upperArm.rotation.z = -side * 0.16;
+    upperArm.rotation.x = 0.25;
+    upperArm.castShadow = true;
+
+    const foreArm = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.052, 0.28, 8), mintCoatMat);
+    foreArm.position.set(side * 0.19, 1.01, 0.14);
+    foreArm.rotation.x = 0.85;
+    foreArm.rotation.z = side * 0.28;
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), skinMat);
+    hand.position.set(side * 0.11, 0.94, 0.25);
+    mom.add(upperArm, foreArm, hand);
+  }
+
+  // Warm smiling face (+Z front) + chestnut-auburn bob hair framing back & sides (never covering the face!)
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 12), skinMat);
+  head.scale.set(0.95, 1.05, 0.95);
+  head.position.set(0, 1.56, 0.015);
+  head.castShadow = true;
+  mom.add(head);
+
+  // Top hair cap + back/side bob panels + neat forehead bangs above the eyes
+  const hairTop = new THREE.Mesh(
+    new THREE.SphereGeometry(0.133, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.44),
+    hairMat,
+  );
+  hairTop.position.set(0, 1.575, 0.005);
+  const hairBackBlock = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.22, 0.14), hairMat);
+  hairBackBlock.position.set(0, 1.54, -0.045);
+  for (const side of [-1, 1]) {
+    const sideBob = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.19, 0.15), hairMat);
+    sideBob.position.set(side * 0.112, 1.535, 0.01);
+    mom.add(sideBob);
+  }
+  const bangs = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.042, 0.045), hairMat);
+  bangs.position.set(0, 1.64, 0.105);
+  mom.add(hairTop, hairBackBlock, bangs);
+
+  // Eyes & warm gentle smile on +Z face
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2b1d19 });
+  const smileMat = new THREE.MeshBasicMaterial({ color: 0xb55b52 });
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), eyeMat);
+    eye.position.set(side * 0.042, 1.575, 0.126);
+    mom.add(eye);
+  }
+  const smile = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.012, 0.015), smileMat);
+  smile.position.set(0, 1.52, 0.124);
+  mom.add(smile);
+
+  // Signature bright red shoulder handbag on viewer's left (her right side)
+  const redBag = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.23, 0.28), redBagMat);
+  redBag.position.set(-0.24, 0.82, 0.08);
+  redBag.rotation.z = 0.12;
+  redBag.castShadow = true;
+  const redStrap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.42, 0.03), redBagMat);
+  redStrap.position.set(-0.21, 1.12, 0.1);
+  redStrap.rotation.z = -0.14;
+  mom.add(redBag, redStrap);
+
+  // Yellow & light-blue shopping tote held in front
+  const yellowTote = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.28, 0.09), yellowBagMat);
+  yellowTote.position.set(-0.04, 0.78, 0.22);
+  yellowTote.castShadow = true;
+  const blueToteBottom = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.09, 0.095), blueBagAccentMat);
+  blueToteBottom.position.set(-0.04, 0.67, 0.22);
+  mom.add(yellowTote, blueToteBottom);
+
+  // Orange-red Flexi retractable leash handle in her left hand
+  const flexi = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.11), leashMat);
+  flexi.position.set(0.08, 0.94, 0.28);
+  mom.add(flexi);
+
+  group.add(mom);
+
+  // 4. ARCHIE (Jack Russell Terrier) on the green grass right in front of the sidewalk!
+  const archieX = ex + nx * 20.95 + rx * 2.05;
+  const archieZ = ez + nz * 20.95 + rz * 2.05;
+  const archieY = swY + 0.04;
+
+  const archie = new THREE.Group();
+  archie.position.set(archieX, archieY, archieZ);
+  // Body stands sideways (facing left in photo = -R), while head turns right toward the camera (+N)!
+  archie.rotation.y = faceAngle;
+
+  const whiteFurMat = new THREE.MeshStandardMaterial({ color: 0xf7f7f4, roughness: 0.78 });
+  const brownFurMat = new THREE.MeshStandardMaterial({ color: 0x6e3a1d, roughness: 0.78 });
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0x1c1a1a, roughness: 0.4 });
+
+  // Sideways body (along local X: rump at -X, chest/shoulders at +X!)
+  const dogBody = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.112, 0.42, 10), whiteFurMat);
+  dogBody.rotation.z = Math.PI / 2;
+  dogBody.position.set(0, 0.27, 0);
+  dogBody.castShadow = true;
+  archie.add(dogBody);
+
+  // Two signature chestnut-brown patches on Archie's back & lower side (exact markings from photo!)
+  const backSpot = new THREE.Mesh(new THREE.SphereGeometry(0.082, 8, 8), brownFurMat);
+  backSpot.scale.set(1.25, 0.6, 0.95);
+  backSpot.position.set(-0.06, 0.34, 0.01);
+  const sideSpot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), brownFurMat);
+  sideSpot.scale.set(0.95, 0.85, 0.6);
+  sideSpot.position.set(0.06, 0.24, 0.075);
+  const tailBaseSpot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), brownFurMat);
+  tailBaseSpot.position.set(-0.2, 0.31, 0);
+  archie.add(backSpot, sideSpot, tailBaseSpot);
+
+  // Four sturdy little white Jack Russell legs
+  for (const [lx, lz] of [[-0.15, -0.055], [-0.15, 0.055], [0.15, -0.055], [0.15, 0.055]]) {
+    const dLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.026, 0.22, 8), whiteFurMat);
+    dLeg.position.set(lx, 0.11, lz);
+    dLeg.castShadow = true;
+    archie.add(dLeg);
+  }
+
+  // Red collar around neck
+  const dogCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.082, 0.04, 10), leashMat);
+  dogCollar.position.set(0.18, 0.34, 0.02);
+  dogCollar.rotation.z = -0.4;
+  archie.add(dogCollar);
+
+  // Archie's chestnut-brown head turned toward the camera (+Z in local group!) with white muzzle blaze & folded V-ears
+  const dogHead = new THREE.Group();
+  dogHead.position.set(0.22, 0.38, 0.04);
+  dogHead.rotation.y = -0.22; // looking eagerly right at the camera!
+
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.092, 10, 10), brownFurMat);
+  skull.scale.set(0.95, 0.92, 1.05);
+  skull.castShadow = true;
+  const muzzleBrown = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.068, 0.095), brownFurMat);
+  muzzleBrown.position.set(0, -0.02, 0.08);
+  const whiteBlaze = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.072, 0.102), whiteFurMat);
+  whiteBlaze.position.set(0.008, -0.018, 0.082);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 6), noseMat);
+  nose.position.set(0.005, -0.008, 0.136);
+  dogHead.add(skull, muzzleBrown, whiteBlaze, nose);
+
+  for (const side of [-1, 1]) {
+    const dEye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), noseMat);
+    dEye.position.set(side * 0.042, 0.018, 0.078);
+    // Classic folded Jack Russell V-shaped floppy ears
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.085, 4), brownFurMat);
+    ear.position.set(side * 0.082, 0.048, 0.02);
+    ear.rotation.x = 2.45;
+    ear.rotation.z = -side * 0.35;
+    dogHead.add(dEye, ear);
+  }
+  archie.add(dogHead);
+
+  // Perky upright white tail (animated gently wagging!)
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(-0.21, 0.33, 0);
+  const tailLower = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 0.14, 6), whiteFurMat);
+  tailLower.position.set(-0.03, 0.06, 0);
+  tailLower.rotation.z = 0.45;
+  const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.12, 6), whiteFurMat);
+  tailTip.position.set(-0.04, 0.17, 0);
+  tailTip.rotation.z = -0.15;
+  tailPivot.add(tailLower, tailTip);
+  archie.add(tailPivot);
+
+  // The two little stones on the grass right beside Archie's front paws (exact detail from photo!)
+  const whiteBrickStone = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.075, 0.095),
+    new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.95 }),
+  );
+  whiteBrickStone.position.set(0.36, 0.038, 0.12);
+  whiteBrickStone.rotation.y = 0.25;
+  const grayPebble = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.068, 1),
+    new THREE.MeshStandardMaterial({ color: 0x8b8882, roughness: 0.92 }),
+  );
+  grayPebble.scale.set(1.2, 0.75, 1.0);
+  grayPebble.position.set(0.49, 0.04, 0.02);
+  archie.add(whiteBrickStone, grayPebble);
+
+  group.add(archie);
+
+  // 5. Taut bright-red retractable leash connecting Mom's Flexi handle straight to Archie's collar!
+  const handWorld = new THREE.Vector3(0.08, 0.94, 0.28).applyAxisAngle(new THREE.Vector3(0, 1, 0), faceAngle);
+  handWorld.add(new THREE.Vector3(momX, momY, momZ));
+  const collarWorld = new THREE.Vector3(0.18, 0.35, 0.02).applyAxisAngle(new THREE.Vector3(0, 1, 0), faceAngle);
+  collarWorld.add(new THREE.Vector3(archieX, archieY, archieZ));
+
+  const leashLen = handWorld.distanceTo(collarWorld);
+  const leashMid = handWorld.clone().add(collarWorld).multiplyScalar(0.5);
+  const leashCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, leashLen, 6), leashMat);
+  leashCyl.position.copy(leashMid);
+  leashCyl.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    collarWorld.clone().sub(handWorld).normalize(),
+  );
+  group.add(leashCyl);
+
+  return {
+    group,
+    label: {
+      text: 'Мама и Арчи ❤️',
+      x: Math.round(momX * 10) / 10,
+      z: Math.round(momZ * 10) / 10,
+      kind: 'landmark',
+      yOffset: 2.45,
+      maxDist: 380,
+      priority: 1,
+    },
+    update(elapsed) {
+      // Happy Jack Russell tail wag!
+      tailPivot.rotation.x = Math.sin(elapsed * 9.5) * 0.28;
+      dogHead.rotation.z = Math.sin(elapsed * 2.4) * 0.04;
+    },
+  };
+}
 function createWoodDeckMaterial() {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -3697,10 +4071,18 @@ export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
   group.add(suspensionBridge.group);
   extraLabels.push(suspensionBridge.label);
 
+  // 8. Mom & Archie (Jack Russell Terrier) opposite the rightmost entrance of пр. Героев, 29!
+  const momAndArchie = buildMomAndArchieDiorama(sampler);
+  group.add(momAndArchie.group);
+  extraLabels.push(momAndArchie.label);
+
   return {
     group,
     genericBuildings,
     extraLabels,
+    update(elapsed) {
+      momAndArchie.update(elapsed);
+    },
     setTimeOfDay(tod) {
       for (const entry of emissiveMaterials) {
         if (tod === 'night') entry.mat.emissiveIntensity = entry.night;

@@ -221,7 +221,7 @@ scene.fog = new THREE.FogExp2(TIME_PRESETS.day.sky, TIME_PRESETS.day.fogDensity)
 const camera = new THREE.PerspectiveCamera(
   58,
   window.innerWidth / window.innerHeight,
-  2.5,
+  0.75,
   20000,
 );
 
@@ -462,7 +462,7 @@ function initLabels(labels) {
       textEn,
       pos: new THREE.Vector3(l.x, l.y, l.z),
       kind: l.kind,
-      maxDist: l.kind === 'street' ? 1900 : l.kind === 'water' ? 6500 : 8500,
+      maxDist: l.maxDist || (l.kind === 'street' ? 1900 : l.kind === 'water' ? 6500 : 8500),
     });
   }
 }
@@ -472,11 +472,16 @@ function updateLabels() {
 
   const w = window.innerWidth;
   const h = window.innerHeight;
+  const groundHere = cityHandles ? cityHandles.sampler.getLandElevation(camera.position.x, camera.position.z) : 0;
+  const agl = Math.max(0, camera.position.y - groundHere);
+  // When walking/viewing right down at street level (< 12m AGL), hide distant horizon labels behind buildings
+  const streetLevelHorizonCap = agl < 12 ? 90 + agl * 65 : Infinity;
 
   for (let i = 0; i < labelNodes.length; i++) {
     const item = labelNodes[i];
+    const effectiveMaxDist = Math.min(item.maxDist, streetLevelHorizonCap);
     const dist = camera.position.distanceTo(item.pos);
-    if (dist > item.maxDist) {
+    if (dist > effectiveMaxDist) {
       item.el.style.display = 'none';
       continue;
     }
@@ -1281,6 +1286,9 @@ function animate(now) {
     if (cityHandles.water) cityHandles.water.update(elapsed);
     if (cityHandles.lighthouse) cityHandles.lighthouse.update(elapsed);
     if (cityHandles.laes) cityHandles.laes.update(elapsed);
+    if (cityHandles.landmarks && cityHandles.landmarks.update) {
+      cityHandles.landmarks.update(elapsed);
+    }
   }
   if (livingCity) livingCity.update(delta, elapsed);
   if (atmosphere) atmosphere.update(delta, elapsed, camera.position);

@@ -119,6 +119,7 @@ export const UI_STRINGS = {
     presets: {
       center: 'Центр',
       geroev: 'Героев 29/74',
+      mom_archie: 'Мама и Арчи ❤️',
       andersengrad: 'Андерсенград',
       kotlovan: 'Белые пески',
       cathedral: 'Собор',
@@ -276,6 +277,7 @@ export const UI_STRINGS = {
     presets: {
       center: 'Center',
       geroev: 'Geroev 29/74',
+      mom_archie: 'Mom & Archie ❤️',
       andersengrad: 'Andersengrad',
       kotlovan: 'White Sands',
       cathedral: 'Cathedral',
@@ -345,6 +347,7 @@ const EXACT_LABEL_EN = {
   'пр. Героев, 29': '29 Geroev Ave',
   'пр. Героев, 31': '31 Geroev Ave',
   'пр. Героев, 74': '74 Geroev Ave',
+  'Мама и Арчи ❤️': 'Mom & Archie ❤️',
   'Ленинградская улица': 'Leningradskaya St',
   'Копорское шоссе': 'Koporskoye Hwy',
   'проспект Героев': 'Geroev Ave',
