@@ -2399,12 +2399,799 @@ function buildCityHallMeria(b, sampler, meriaBrickMat, emissiveMaterials) {
   return group;
 }
 
+/**
+ * Photo-accurate TRC "Galaktika" (ТРЦ «Галактика», ул. Солнечная 12 — built from Photo 1!):
+ * - Sleek 3-story panoramic curved blue-sky reflective glass rotunda cylinder (R=20.8m) facing DK Stroitel & Solnechnaya St
+ * - Overhanging circular silver ground-floor colonnade canopy (R=24.4m), beige stone plinth, warm shopfronts & "Шавуха 24" kiosk
+ * - Mid-level curved signage ribbon: Rieker, БУКВОЕД, ROSTIC'S, Улыбка радуги
+ * - Top silver frieze with green Перекрёсток logos + glowing golden crescent-orbit emblem & bold 3D letters "ГАЛАКТИКА"
+ * - Rear silver-blue main mall hall + red-and-beige gridded brick pedestrian plaza!
+ */
+function createGalaktikaRotundaGlassTexture() {
+  const w = 1024;
+  const h = 512;
+  const day = document.createElement('canvas');
+  day.width = w;
+  day.height = h;
+  const ctx = day.getContext('2d');
+
+  const night = document.createElement('canvas');
+  night.width = w;
+  night.height = h;
+  const nCtx = night.getContext('2d');
+  nCtx.fillStyle = '#060a10';
+  nCtx.fillRect(0, 0, w, h);
+
+  // 1. Top brushed-silver metallic frieze crown (y: 0..64)
+  const friezeGrad = ctx.createLinearGradient(0, 0, 0, 64);
+  friezeGrad.addColorStop(0, '#cfd7e0');
+  friezeGrad.addColorStop(1, '#aeb8c4');
+  ctx.fillStyle = friezeGrad;
+  ctx.fillRect(0, 0, w, 64);
+  ctx.fillStyle = '#6c7682';
+  ctx.fillRect(0, 62, w, 3);
+
+  // Green "Перекрёсток" supermarket logos on left & right of top frieze
+  for (const px of [150, 874]) {
+    ctx.fillStyle = '#1b8a3d';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Перекрёсток 🍀', px, 40);
+    nCtx.fillStyle = '#34d058';
+    nCtx.font = 'bold 21px sans-serif';
+    nCtx.textAlign = 'center';
+    nCtx.fillText('Перекрёсток', px, 40);
+  }
+
+  // 2. Two upper panoramic curved sky-blue reflective glass curtain-wall tiers (y: 65..205 and y: 255..375)
+  const glassGrad = ctx.createLinearGradient(0, 65, 0, 375);
+  glassGrad.addColorStop(0, '#6c96c2');
+  glassGrad.addColorStop(0.45, '#8cb2d6');
+  glassGrad.addColorStop(0.55, '#789ec4');
+  glassGrad.addColorStop(1, '#557291');
+  ctx.fillStyle = glassGrad;
+  ctx.fillRect(0, 65, w, 310);
+
+  // Subtle sky/cloud reflection diagonal sheen + warm lit interior mall glow at night
+  ctx.fillStyle = 'rgba(235, 246, 255, 0.2)';
+  ctx.beginPath();
+  ctx.moveTo(140, 65);
+  ctx.lineTo(390, 65);
+  ctx.lineTo(270, 375);
+  ctx.lineTo(60, 375);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp silver aluminum curtain-wall mullion grid (24 columns x 4 rows)
+  const cols = 24;
+  const colW = w / cols;
+  for (let c = 0; c < cols; c++) {
+    const x = Math.round(c * colW);
+    ctx.fillStyle = 'rgba(218, 226, 235, 0.72)';
+    ctx.fillRect(x, 65, 3, 310);
+
+    // Night interior warm golden shop windows
+    if ((c * 7) % 5 !== 0) {
+      nCtx.fillStyle = c % 2 === 0 ? '#ffd88a' : '#ffe9b5';
+      nCtx.fillRect(x + 6, 76, colW - 10, 118);
+    }
+    if ((c * 3 + 1) % 4 !== 0) {
+      nCtx.fillStyle = '#ffd078';
+      nCtx.fillRect(x + 6, 264, colW - 10, 102);
+    }
+  }
+  for (const hy of [132, 203, 256, 316, 373]) {
+    ctx.fillStyle = '#b9c3ce';
+    ctx.fillRect(0, hy, w, 4);
+  }
+
+  // 3. Signature middle signage band (y: 205..256) between 2nd & 3rd glass tiers (exact brands from Photo 1!)
+  ctx.fillStyle = '#9aa5b2';
+  ctx.fillRect(0, 205, w, 51);
+
+  // Left: red RIEKER sign
+  ctx.fillStyle = '#c82b24';
+  ctx.fillRect(108, 213, 138, 34);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('RIEKER', 177, 237);
+  nCtx.fillStyle = '#ff4b3e';
+  nCtx.fillRect(112, 216, 130, 28);
+
+  // Center-Left: black & white/red "БУКВОЕД" sign!
+  ctx.fillStyle = '#1c2026';
+  ctx.fillRect(284, 211, 205, 38);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('БУКВО', 420, 238);
+  ctx.fillStyle = '#e0312b';
+  ctx.textAlign = 'left';
+  ctx.fillText('ед', 423, 238);
+  nCtx.fillStyle = '#ffffff';
+  nCtx.font = 'bold 24px sans-serif';
+  nCtx.textAlign = 'center';
+  nCtx.fillText('БУКВОЕД', 386, 238);
+
+  // Center-Right: iconic red & white "ROSTIC'S" sign!
+  ctx.fillStyle = '#eef2f6';
+  ctx.fillRect(528, 211, 224, 38);
+  ctx.fillStyle = '#d6232a';
+  ctx.fillRect(536, 216, 28, 28);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('R', 550, 237);
+  ctx.fillStyle = '#d6232a';
+  ctx.font = '900 26px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText("ROSTIC'S", 574, 239);
+  nCtx.fillStyle = '#ff3b3f';
+  nCtx.font = '900 26px sans-serif';
+  nCtx.fillText("ROSTIC'S", 574, 239);
+
+  // Right: colorful "Улыбка радуги" sign
+  ctx.fillStyle = '#d92b6b';
+  ctx.fillRect(786, 213, 140, 34);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Улыбка радуги', 856, 235);
+  nCtx.fillStyle = '#ff5c99';
+  nCtx.fillRect(790, 216, 132, 28);
+
+  // 4. Ground-floor dark-bronze shopfronts + warm beige stone plinth (y: 375..512)
+  ctx.fillStyle = '#332b24';
+  ctx.fillRect(0, 375, w, 102);
+  for (let c = 0; c < cols; c++) {
+    const x = Math.round(c * colW);
+    ctx.fillStyle = '#6e5c49';
+    ctx.fillRect(x, 375, 4, 102);
+    nCtx.fillStyle = '#ffcf7d';
+    nCtx.fillRect(x + 6, 388, colW - 12, 82);
+  }
+  // Orange "ОПТИКА" ground-floor sign on left
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(140, 386, 98, 22);
+  ctx.fillStyle = '#fff7ed';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ОПТИКА', 189, 401);
+
+  // Beige brick/stone plinth at bottom
+  ctx.fillStyle = '#d4c19c';
+  ctx.fillRect(0, 477, w, 35);
+
+  const map = new THREE.CanvasTexture(day);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const emissiveMap = new THREE.CanvasTexture(night);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color(0xffe29a),
+    emissiveMap,
+    emissiveIntensity: 0.0,
+    roughness: 0.24,
+    metalness: 0.35,
+  });
+}
+
+function createGalaktikaCrownLogoTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 512, 160);
+
+  // Sweeping golden crescent-orbit ring + row of 7 golden stars above "ГАЛАКТИКА" (exact emblem from Photo 1!)
+  ctx.strokeStyle = '#e5b82e';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.ellipse(256, 86, 232, 54, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8cf40';
+  for (let s = -3; s <= 3; s++) {
+    ctx.beginPath();
+    ctx.arc(256 + s * 22, 24, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Bold 3D golden "ГАЛАКТИКА" lettering
+  ctx.font = '900 54px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#5c4208';
+  ctx.strokeText('ГАЛАКТИКА', 256, 80);
+  ctx.fillStyle = '#fbd244';
+  ctx.fillText('ГАЛАКТИКА', 256, 80);
+
+  ctx.font = 'bold 17px sans-serif';
+  ctx.strokeStyle = '#3d2c05';
+  ctx.lineWidth = 4;
+  ctx.strokeText('торгово-развлекательный комплекс', 256, 122);
+  ctx.fillStyle = '#f4c838';
+  ctx.fillText('торгово-развлекательный комплекс', 256, 122);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function buildGalaktikaMall(b, sampler, galaxyRearMat, emissiveMaterials) {
+  const group = new THREE.Group();
+  group.name = 'GalaktikaMall';
+
+  const { cx, cz } = centroidAndRadius(b.points);
+  const baseY = sampler.getLandElevation(cx, cz);
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x67707b, roughness: 0.85 });
+  const silverMetalMat = new THREE.MeshStandardMaterial({ color: 0xc2cad4, roughness: 0.42, metalness: 0.45 });
+  const darkPillarMat = new THREE.MeshStandardMaterial({ color: 0x2c333d, roughness: 0.55, metalness: 0.35 });
+
+  // 1. Rear main shopping mall hall on exact OSM footprint (13.6m tall)
+  group.add(
+    createCustomBuildingMesh(b.points, baseY, baseY - 3.5, 13.6, galaxyRearMat, roofMat, {
+      tileW: 14,
+      tileH: 13.6,
+      pitched: false,
+    }),
+  );
+
+  // 2. Signature 3-story Panoramic Curved Glass Rotunda Drum at (79.5, -671.0) facing DK Stroitel & Solnechnaya St!
+  const rx = 79.5;
+  const rz = -671.0;
+  const ry = sampler.getLandElevation(rx, rz);
+  const rotunda = new THREE.Group();
+  rotunda.position.set(rx, ry, rz);
+  rotunda.rotation.y = Math.atan2(0.84, 0.54); // faces SE across the brick plaza toward Solnechnaya St & DK Stroitel
+
+  const R = 20.9;
+  const H = 15.0;
+  const rotundaGlassMat = createGalaktikaRotundaGlassTexture();
+  emissiveMaterials.push({ mat: rotundaGlassMat, sunset: 0.75, night: 1.7 });
+
+  // Solid roof & foundation core of the rotunda
+  const coreDrum = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.15, R - 0.15, H + 3.0, 36), roofMat);
+  coreDrum.position.y = H * 0.5 - 1.5;
+  coreDrum.castShadow = true;
+  coreDrum.receiveShadow = true;
+  rotunda.add(coreDrum);
+
+  // Panoramic curved glass curtain-wall shell wrapping the front 220° arc (-0.61π .. +0.61π -> reads left-to-right!)
+  const glassArc = new THREE.Mesh(
+    new THREE.CylinderGeometry(R, R, H, 40, 1, true, -Math.PI * 0.61, Math.PI * 1.22),
+    rotundaGlassMat,
+  );
+  glassArc.position.y = H * 0.5;
+  rotunda.add(glassArc);
+
+  // Overhanging circular ground-floor silver canopy colonnade (R = 24.5m at y = 4.2m)
+  const canopy = new THREE.Mesh(
+    new THREE.CylinderGeometry(R + 0.3, R + 3.7, 0.55, 36, 1, false, -Math.PI * 0.58, Math.PI * 1.16),
+    silverMetalMat,
+  );
+  canopy.position.y = 4.25;
+  canopy.castShadow = true;
+  rotunda.add(canopy);
+
+  // Slender colonnade support pillars under the circular canopy rim
+  for (let i = -5; i <= 5; i++) {
+    const ang = (i / 5) * Math.PI * 0.54;
+    const px = Math.sin(ang) * (R + 3.1);
+    const pz = Math.cos(ang) * (R + 3.1);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 4.1, 8), darkPillarMat);
+    col.position.set(px, 2.05, pz);
+    rotunda.add(col);
+  }
+
+  // Little brown wooden streetfood pavilion ("Шавуха 24") on the right front edge of the canopy (seen in Photo 1!)
+  const kioskMat = new THREE.MeshStandardMaterial({ color: 0x6b4e38, roughness: 0.82 });
+  const kiosk = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.1, 3.6), kioskMat);
+  kiosk.position.set(9.5, 1.55, R + 3.8);
+  kiosk.rotation.y = -0.35;
+  kiosk.castShadow = true;
+  rotunda.add(kiosk);
+
+  // Rooftop Golden Crescent-Orbit Emblem + Bold 3D "ГАЛАКТИКА" Sign crowning the rotunda!
+  const crownTex = createGalaktikaCrownLogoTexture();
+  const crownMat = new THREE.MeshStandardMaterial({
+    map: crownTex,
+    transparent: true,
+    alphaTest: 0.12,
+    emissive: new THREE.Color(0xffcf40),
+    emissiveMap: crownTex,
+    emissiveIntensity: 0.2,
+    roughness: 0.3,
+    side: THREE.DoubleSide,
+  });
+  emissiveMaterials.push({ mat: crownMat, sunset: 1.15, night: 2.3 });
+
+  const crownSign = new THREE.Mesh(
+    new THREE.CylinderGeometry(R + 0.35, R + 0.35, 4.2, 24, 1, true, -Math.PI * 0.26, Math.PI * 0.52),
+    crownMat,
+  );
+  crownSign.position.y = H + 0.65;
+  rotunda.add(crownSign);
+
+  // Warm terracotta-and-beige gridded brick pedestrian plaza apron in front of Galaktika (Photo 1 foreground!)
+  const plazaCanvas = document.createElement('canvas');
+  plazaCanvas.width = 128;
+  plazaCanvas.height = 128;
+  const pCtx = plazaCanvas.getContext('2d');
+  pCtx.fillStyle = '#c8b29b';
+  pCtx.fillRect(0, 0, 128, 128);
+  pCtx.strokeStyle = '#a86b56';
+  pCtx.lineWidth = 10;
+  pCtx.strokeRect(0, 0, 128, 128);
+  const plazaTex = new THREE.CanvasTexture(plazaCanvas);
+  plazaTex.wrapS = plazaTex.wrapT = THREE.RepeatWrapping;
+  plazaTex.repeat.set(9, 6);
+  plazaTex.colorSpace = THREE.SRGBColorSpace;
+  const plazaMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(58, 0.08, 34),
+    new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.92 }),
+  );
+  plazaMesh.position.set(0, 0.04, R + 15.0);
+  plazaMesh.receiveShadow = true;
+  rotunda.add(plazaMesh);
+
+  group.add(rotunda);
+  return group;
+}
+
+/**
+ * Photo-accurate Palace of Culture "Stroitel" (ДК «Строитель», ул. Солнечная 19 — Photo 2)
+ * + Iconic Cascading Night-Illuminated Fountain in the pine park (Photo 3!):
+ * - Warm travertine-limestone 2-story modernist facade with rhythmic vertical stone pilasters & tall blue-reflective windows
+ * - Sculpted silver-aluminum modernist bas-relief entrance marquee (theatrical masks & flowing waves!), glass entrance,
+ *   wide steps, black-granite ramp & flowerbed terrace, and 3 white flagpoles on the left
+ * - Rooftop "ДВОРЕЦ КУЛЬТУРЫ «СТРОИТЕЛЬ»" sign that glows bright cyan-blue (#33d6ff) at night (Photo 3!)
+ * - Taller light-gray stage fly-tower hall at the right/southern end (Photo 2!)
+ * - Sinuous S-curved stepped cascading fountain at (159, -560.5) with glowing white LED step borders &
+ *   4 tall foaming vertical water jets glowing vivid emerald-green & gold at night (Photo 3!)
+ */
+function createDkStroitelPilasterMaterial() {
+  const w = 256;
+  const h = 256;
+  const day = document.createElement('canvas');
+  day.width = w;
+  day.height = h;
+  const ctx = day.getContext('2d');
+
+  const night = document.createElement('canvas');
+  night.width = w;
+  night.height = h;
+  const nCtx = night.getContext('2d');
+  nCtx.fillStyle = '#07090d';
+  nCtx.fillRect(0, 0, w, h);
+
+  // Warm Soviet travertine / limestone cladding
+  ctx.fillStyle = '#d7d1c3';
+  ctx.fillRect(0, 0, w, h);
+
+  // Dark slate parapet coping at roofline
+  ctx.fillStyle = '#363b42';
+  ctx.fillRect(0, 0, w, 7);
+
+  // 4 rhythmic vertical projecting stone pilasters per tile
+  const bays = 4;
+  const bayW = w / bays;
+  for (let b = 0; b < bays; b++) {
+    const bx = Math.round(b * bayW);
+    // Projecting limestone pilaster + shadow edge
+    ctx.fillStyle = '#e3ded1';
+    ctx.fillRect(bx, 7, 13, h - 7);
+    ctx.fillStyle = 'rgba(70, 65, 55, 0.22)';
+    ctx.fillRect(bx + 13, 7, 3, h - 7);
+
+    const wx = bx + 17;
+    const ww = bayW - 21;
+
+    // Tall 2nd-floor foyer window (reflecting blue sky by day, glowing warm amber at night in Photo 3!)
+    const winGrad = ctx.createLinearGradient(0, 26, 0, 128);
+    winGrad.addColorStop(0, '#5579a1');
+    winGrad.addColorStop(1, '#7a9ec2');
+    ctx.fillStyle = winGrad;
+    ctx.fillRect(wx, 26, ww, 102);
+    // White aluminum window mullions (3 panes)
+    ctx.fillStyle = '#e8e6df';
+    ctx.fillRect(wx, 26, ww, 3);
+    ctx.fillRect(wx + Math.round(ww * 0.33), 26, 2, 102);
+    ctx.fillRect(wx + Math.round(ww * 0.66), 26, 2, 102);
+
+    // 1st-floor tall window with light curtains behind glass
+    ctx.fillStyle = '#75827d';
+    ctx.fillRect(wx, 152, ww, 84);
+    ctx.fillStyle = '#e8e6df';
+    ctx.fillRect(wx + Math.round(ww * 0.33), 152, 2, 84);
+    ctx.fillRect(wx + Math.round(ww * 0.66), 152, 2, 84);
+
+    // Warm golden interior evening illumination (matches Photo 3!)
+    nCtx.fillStyle = '#ffd385';
+    nCtx.fillRect(wx + 2, 30, ww - 4, 94);
+    nCtx.fillStyle = '#ffbe66';
+    nCtx.fillRect(wx + 2, 156, ww - 4, 76);
+  }
+
+  const map = new THREE.CanvasTexture(day);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const emissiveMap = new THREE.CanvasTexture(night);
+  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color(0xffcf78),
+    emissiveMap,
+    emissiveIntensity: 0.0,
+    roughness: 0.72,
+  });
+}
+
+function createDkBasReliefMarqueeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+
+  // Sculpted cast-aluminum Soviet modernist bas-relief frieze (waves, trumpets & theatrical masks!)
+  const g = ctx.createLinearGradient(0, 0, 0, 96);
+  g.addColorStop(0, '#c8ccd0');
+  g.addColorStop(0.5, '#92979e');
+  g.addColorStop(1, '#5d6269');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 96);
+
+  // Flowing sculptural metallic relief swirls & masks
+  for (let i = 0; i < 11; i++) {
+    const cx = 28 + i * 45;
+    const cy = 48 + Math.sin(i * 1.4) * 10;
+    ctx.fillStyle = i % 2 === 0 ? '#e3e6ea' : '#737880';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3c4046';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx - 4, cy - 3, 14, 0.2, Math.PI * 1.5);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0.55 });
+}
+
+function createDkRoofSignTexture() {
+  const day = document.createElement('canvas');
+  day.width = 1024;
+  day.height = 96;
+  const ctx = day.getContext('2d');
+  ctx.clearRect(0, 0, 1024, 96);
+
+  ctx.font = '900 44px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(35, 55, 75, 0.65)';
+  ctx.strokeText('ДВОРЕЦ КУЛЬТУРЫ «СТРОИТЕЛЬ»', 512, 54);
+  ctx.fillStyle = '#eef6fc';
+  ctx.fillText('ДВОРЕЦ КУЛЬТУРЫ «СТРОИТЕЛЬ»', 512, 54);
+
+  const tex = new THREE.CanvasTexture(day);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function buildDkStroitelAndFountain(b, sampler, emissiveMaterials) {
+  const group = new THREE.Group();
+  group.name = 'DKStroitelAndFountain';
+
+  const { cx, cz } = centroidAndRadius(b.points);
+  const baseY = sampler.getLandElevation(cx, cz);
+
+  const dkMat = createDkStroitelPilasterMaterial();
+  emissiveMaterials.push({ mat: dkMat, sunset: 0.65, night: 1.55 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x5c636b, roughness: 0.88 });
+  const stageWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe2e0d8, roughness: 0.82 });
+  const blackGraniteMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.48, metalness: 0.2 });
+  const concreteStepMat = new THREE.MeshStandardMaterial({ color: 0xc8c5bc, roughness: 0.88 });
+  const marqueeMat = createDkBasReliefMarqueeTexture();
+
+  // 1. Main 2-story modernist Palace of Culture on exact 18-vertex OSM footprint (11.2m tall)
+  const mainH = 11.2;
+  group.add(
+    createCustomBuildingMesh(b.points, baseY, baseY - 3.5, mainH, dkMat, roofMat, {
+      tileW: 16.0,
+      tileH: mainH,
+      pitched: false,
+    }),
+  );
+
+  // 2. Taller light-gray windowless stage fly-tower hall on the southern end (right side of Photo 2!)
+  const stageBox = new THREE.Mesh(new THREE.BoxGeometry(27.0, 14.4, 21.0), stageWhiteMat);
+  stageBox.position.set(234.0, baseY + 7.2, -540.5);
+  stageBox.rotation.y = -Math.atan2(0.2448, 0.9696);
+  stageBox.castShadow = true;
+  stageBox.receiveShadow = true;
+  group.add(stageBox);
+
+  // 3. Foyer entrance assembly along the 71m Western front facade facing the Fountain:
+  // pNorth (viewer's LEFT) = [189.27, -615.1] -> pMid = [196.16, -587.8] -> pSouth (viewer's RIGHT) = [206.63, -546.33]
+  const unitRx = 0.2448;
+  const unitRz = 0.9696;
+  const nx = -0.9696;
+  const nz = 0.2448;
+  const faceAngle = Math.atan2(nx, nz); // local +Z faces Fountain; local +X is viewer's RIGHT!
+
+  const foyerX = 189.27 + unitRx * 14.1; // ~192.72
+  const foyerZ = -615.1 + unitRz * 14.1; // ~-601.42
+  const foyerY = sampler.getLandElevation(foyerX, foyerZ);
+
+  const front = new THREE.Group();
+  front.position.set(foyerX, foyerY, foyerZ);
+  front.rotation.y = faceAngle;
+
+  // Sculpted silver-aluminum modernist bas-relief entrance marquee (16.5m wide, projecting +3.4m!)
+  const marquee = new THREE.Mesh(new THREE.BoxGeometry(16.6, 1.45, 3.5), marqueeMat);
+  marquee.position.set(0, 4.45, 1.75);
+  marquee.castShadow = true;
+  front.add(marquee);
+
+  // White foyer support columns + glazed entrance doors + poster boards under the marquee
+  const whiteColMat = new THREE.MeshStandardMaterial({ color: 0xebe9e2, roughness: 0.7 });
+  for (const px of [-6.8, 6.8]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.85, 4.2, 0.85), whiteColMat);
+    col.position.set(px, 2.1, 2.6);
+    front.add(col);
+  }
+  const glassDoors = new THREE.Mesh(
+    new THREE.BoxGeometry(12.6, 3.8, 0.4),
+    new THREE.MeshStandardMaterial({ color: 0x2b3846, roughness: 0.25, metalness: 0.4 }),
+  );
+  glassDoors.position.set(0, 2.0, 0.35);
+  front.add(glassDoors);
+
+  // Wide concrete entrance stairs + black-granite flowerbed terraces & left accessibility ramp (Photo 2!)
+  const steps = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.7, 4.2), concreteStepMat);
+  steps.position.set(0, 0.35, 2.4);
+  steps.receiveShadow = true;
+  const leftTerrace = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.9, 4.8), blackGraniteMat);
+  leftTerrace.position.set(-12.5, 0.45, 2.5);
+  const rightTerrace = new THREE.Mesh(new THREE.BoxGeometry(42.0, 0.85, 3.6), blackGraniteMat);
+  rightTerrace.position.set(28.5, 0.42, 1.9);
+  front.add(steps, leftTerrace, rightTerrace);
+
+  // Three tall white flagpoles on the lawn to the left of DK Stroitel (seen at far left of Photo 2!)
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e6ec, roughness: 0.4, metalness: 0.5 });
+  const flagMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7, side: THREE.DoubleSide });
+  for (let fi = 0; fi < 3; fi++) {
+    const fx = -21.5 - fi * 3.2;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 12.5, 6), poleMat);
+    pole.position.set(fx, 6.25, 3.5);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.25), flagMat);
+    flag.position.set(fx + 1.05, 11.6, 3.5);
+    front.add(pole, flag);
+  }
+
+  // Rooftop "ДВОРЕЦ КУЛЬТУРЫ «СТРОИТЕЛЬ»" neon sign (white by day, vivid cyan-blue #29d8ff at night — Photo 3!)
+  const signTex = createDkRoofSignTexture();
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    transparent: true,
+    alphaTest: 0.12,
+    emissive: new THREE.Color(0x1fd4ff),
+    emissiveMap: signTex,
+    emissiveIntensity: 0.15,
+    roughness: 0.3,
+    side: THREE.DoubleSide,
+  });
+  emissiveMaterials.push({ mat: signMat, sunset: 1.4, night: 2.9 });
+  const roofSign = new THREE.Mesh(new THREE.PlaneGeometry(21.5, 2.1), signMat);
+  roofSign.position.set(0, mainH + 1.05, 0.35);
+  front.add(roofSign);
+
+  group.add(front);
+
+  // 4. ICONIC CASCADING NIGHT-ILLUMINATED FOUNTAIN in the pine grove opposite DK Stroitel (Photo 3!)
+  const ftnX = 159.5;
+  const ftnZ = -560.5;
+  const ftnY = sampler.getLandElevation(ftnX, ftnZ);
+  const fountain = new THREE.Group();
+  fountain.position.set(ftnX, ftnY + 0.25, ftnZ);
+  fountain.rotation.y = faceAngle;
+
+  // Paved granite park plaza covering the raw rectangular OSM pond polygon underneath the S-curved cascade!
+  const ftnPlazaMat = new THREE.MeshStandardMaterial({ color: 0x7b8086, roughness: 0.88 });
+  const ftnPlaza = new THREE.Mesh(new THREE.BoxGeometry(28.5, 0.22, 28.0), ftnPlazaMat);
+  ftnPlaza.position.set(0, 0.02, 0.5);
+  ftnPlaza.receiveShadow = true;
+  fountain.add(ftnPlaza);
+
+  // Sinuous S-curved stepped cascade terraces with glowing white underwater LED border strips!
+  const poolBasinMat = new THREE.MeshStandardMaterial({ color: 0x3b6e75, roughness: 0.22, metalness: 0.25 });
+  const poolWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x5aaab4,
+    emissive: new THREE.Color(0x2a6670),
+    emissiveIntensity: 0.08,
+    roughness: 0.14,
+    metalness: 0.3,
+  });
+  emissiveMaterials.push({ mat: poolWaterMat, sunset: 0.55, night: 1.15 });
+
+  const whiteLedMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fdff,
+    emissive: new THREE.Color(0xe6fbff),
+    emissiveIntensity: 0.25,
+    roughness: 0.2,
+  });
+  emissiveMaterials.push({ mat: whiteLedMat, sunset: 1.6, night: 3.4 });
+
+  // Build 4 stepped S-curved cascade channels (26m long) flowing gently across the park square
+  const segs = 22;
+  const cascadeLen = 26.0;
+  for (let tier = 0; tier < 3; tier++) {
+    const tierW = 7.4 - tier * 1.9;
+    const tierH = 0.22 + tier * 0.14;
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs - 0.5;
+      const t1 = (s + 1) / segs - 0.5;
+      const tm = (t0 + t1) * 0.5;
+      const xPos = tm * cascadeLen;
+      // Smooth S-curve matching the winding LED lines in Photo 3!
+      const zCurve0 = Math.sin(t0 * Math.PI * 1.65) * 3.4;
+      const zCurve1 = Math.sin(t1 * Math.PI * 1.65) * 3.4;
+      const zMid = (zCurve0 + zCurve1) * 0.5 + (tier - 1) * 1.05;
+      const segDx = (t1 - t0) * cascadeLen;
+      const segDz = zCurve1 - zCurve0;
+      const segL = Math.hypot(segDx, segDz) + 0.15;
+      const segYaw = -Math.atan2(segDz, segDx);
+
+      const waterSlab = new THREE.Mesh(
+        new THREE.BoxGeometry(segL, tierH, tierW),
+        tier === 0 ? poolBasinMat : poolWaterMat,
+      );
+      waterSlab.position.set(xPos, tierH * 0.5, zMid);
+      waterSlab.rotation.y = segYaw;
+      waterSlab.receiveShadow = true;
+      fountain.add(waterSlab);
+
+      // Glowing crisp-white LED edge ribbons along both curved cascade steps!
+      for (const side of [-1, 1]) {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(segL, 0.07, 0.13), whiteLedMat);
+        led.position.set(
+          xPos - Math.sin(segYaw) * side * (tierW * 0.5),
+          tierH + 0.03,
+          zMid + Math.cos(segYaw) * side * (tierW * 0.5),
+        );
+        led.rotation.y = segYaw;
+        fountain.add(led);
+      }
+    }
+  }
+
+  // 4 Tall Foaming Vertical Fountain Water Jets (emerald-green & warm gold at night, sparkling white-cyan by day!)
+  const jetDayColor = new THREE.Color(0xdcf6ff);
+  const jetNightColor = new THREE.Color(0x16f25a);
+  const jetMat = new THREE.MeshStandardMaterial({
+    color: jetDayColor.clone(),
+    emissive: new THREE.Color(0x0ee84e),
+    emissiveIntensity: 0.12,
+    transparent: true,
+    opacity: 0.84,
+    roughness: 0.22,
+  });
+  const goldSpotMat = new THREE.MeshStandardMaterial({
+    color: 0xfff0a8,
+    emissive: new THREE.Color(0xffc938),
+    emissiveIntensity: 0.2,
+  });
+  emissiveMaterials.push({ mat: goldSpotMat, sunset: 1.8, night: 3.8 });
+
+  const emeraldLight = new THREE.PointLight(0x22ff66, 0, 48, 1.6);
+  emeraldLight.position.set(4.5, 3.5, 3.8);
+  fountain.add(emeraldLight);
+
+  const jets = [];
+  const jetSpecs = [
+    { x: 1.5, z: 3.6, h: 4.8, r: 0.42, phase: 0.0 },
+    { x: 4.2, z: 4.4, h: 5.7, r: 0.5, phase: 1.4 },
+    { x: 6.9, z: 3.9, h: 4.5, r: 0.44, phase: 2.7 },
+    { x: 9.3, z: 2.8, h: 5.3, r: 0.46, phase: 4.1 },
+  ];
+  for (const js of jetSpecs) {
+    const jetGroup = new THREE.Group();
+    jetGroup.position.set(js.x, 0.35, js.z);
+
+    // Inner foaming plume + outer cascading spray skirt
+    const core = new THREE.Mesh(new THREE.ConeGeometry(js.r * 0.65, js.h, 10), jetMat);
+    core.position.y = js.h * 0.5;
+    const spray = new THREE.Mesh(new THREE.ConeGeometry(js.r * 1.35, js.h * 0.78, 10), jetMat);
+    spray.position.y = js.h * 0.39;
+    jetGroup.add(core, spray);
+
+    // Warm golden underwater spotlight ring at the base of each jet (seen glowing yellow-green in Photo 3!)
+    const spot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.14, 10), goldSpotMat);
+    spot.position.set(js.x, 0.38, js.z);
+    fountain.add(jetGroup, spot);
+    jets.push({ mesh: jetGroup, phase: js.phase });
+  }
+
+  // Tall ship-mast pines standing between the fountain and DK Stroitel (framing the view just like Photo 3!)
+  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x7c5438 });
+  const crownMat = new THREE.MeshLambertMaterial({ color: 0x396342 });
+  for (const [px, pz, s] of [
+    [-6.0, -7.5, 1.15],
+    [-1.5, -9.2, 1.28],
+    [3.8, -8.4, 1.08],
+    [9.5, -9.6, 1.22],
+    [-10.5, -6.2, 1.05],
+  ]) {
+    const wx = ftnX + Math.cos(faceAngle) * px + Math.sin(faceAngle) * pz;
+    const wz = ftnZ - Math.sin(faceAngle) * px + Math.cos(faceAngle) * pz;
+    const wy = sampler.getLandElevation(wx, wz);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * s, 0.38 * s, 7.8 * s, 6), trunkMat);
+    trunk.position.set(wx, wy + 3.9 * s, wz);
+    trunk.castShadow = true;
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(2.5 * s, 6.4 * s, 7), crownMat);
+    crown.position.set(wx, wy + 9.6 * s, wz);
+    crown.castShadow = true;
+    group.add(trunk, crown);
+  }
+
+  group.add(fountain);
+
+  return {
+    group,
+    label: {
+      text: 'Фонтан у ДК «Строитель»',
+      x: Math.round(ftnX),
+      z: Math.round(ftnZ),
+      kind: 'water',
+      yOffset: 9.5,
+      priority: 2,
+    },
+    setTimeOfDay(tod) {
+      if (tod === 'night') {
+        jetMat.color.copy(jetNightColor);
+        jetMat.emissiveIntensity = 1.65;
+        jetMat.opacity = 0.94;
+        emeraldLight.intensity = 75;
+      } else if (tod === 'sunset') {
+        jetMat.color.copy(jetNightColor);
+        jetMat.emissiveIntensity = 1.4;
+        jetMat.opacity = 0.88;
+        emeraldLight.intensity = 28;
+      } else {
+        jetMat.color.copy(jetDayColor);
+        jetMat.emissiveIntensity = 0.12;
+        jetMat.opacity = 0.82;
+        emeraldLight.intensity = 0;
+      }
+    },
+    update(elapsed) {
+      for (let i = 0; i < jets.length; i++) {
+        const j = jets[i];
+        const pulse = 0.92 + Math.sin(elapsed * 4.2 + j.phase) * 0.09 + Math.cos(elapsed * 7.1 + j.phase) * 0.04;
+        j.mesh.scale.set(1 + (1 - pulse) * 0.3, pulse, 1 + (1 - pulse) * 0.3);
+      }
+    },
+  };
+}
+
 function buildCivicLandmarks(civicItems, sampler, civicMat, galaxyMat, glassOfficeMat, meriaBrickMat, emissiveMaterials) {
   const group = new THREE.Group();
   group.name = 'CivicLandmarks';
 
   const flatRoofMat = new THREE.MeshStandardMaterial({ color: 0x767d85, roughness: 0.85 });
-  const whiteTrimMat = new THREE.MeshStandardMaterial({ color: 0xf1efe9, roughness: 0.75 });
   const glassPyrMat = new THREE.MeshStandardMaterial({
     color: 0x6ea0c2,
     emissive: new THREE.Color(0xffd68a),
@@ -2413,6 +3200,9 @@ function buildCivicLandmarks(civicItems, sampler, civicMat, galaxyMat, glassOffi
     metalness: 0.35,
   });
   emissiveMaterials.push({ mat: glassPyrMat, sunset: 0.55, night: 1.25 });
+
+  const animatedCivic = [];
+  const extraCivicLabels = [];
 
   for (const item of civicItems) {
     const b = item.building;
@@ -2440,30 +3230,12 @@ function buildCivicLandmarks(civicItems, sampler, civicMat, galaxyMat, glassOffi
       pyr.castShadow = true;
       group.add(pyr);
     } else if (kind === 'dk_stroitel') {
-      const h = 14.0;
-      group.add(
-        createCustomBuildingMesh(b.points, baseY, foundationY, h, civicMat, flatRoofMat, {
-          tileW: 14,
-          tileH: 14,
-          pitched: false,
-        }),
-      );
-      const flyTower = new THREE.Mesh(new THREE.BoxGeometry(22, 6.5, 16), whiteTrimMat);
-      flyTower.position.set(cx, baseY + h + 3.25, cz);
-      flyTower.castShadow = true;
-      group.add(flyTower);
+      const dk = buildDkStroitelAndFountain(b, sampler, emissiveMaterials);
+      group.add(dk.group);
+      animatedCivic.push(dk);
+      if (dk.label) extraCivicLabels.push(dk.label);
     } else if (kind === 'galaxy') {
-      const h = 12.0;
-      group.add(
-        createCustomBuildingMesh(b.points, baseY, foundationY, h, galaxyMat, flatRoofMat, {
-          tileW: 14,
-          tileH: 12,
-          pitched: false,
-        }),
-      );
-      const atrium = new THREE.Mesh(new THREE.CylinderGeometry(9, 10, 3.2, 16), glassPyrMat);
-      atrium.position.set(cx, baseY + h + 1.6, cz);
-      group.add(atrium);
+      group.add(buildGalaktikaMall(b, sampler, galaxyMat, emissiveMaterials));
     } else {
       const h = Math.max(12, b.height || 15);
       group.add(
@@ -2476,7 +3248,7 @@ function buildCivicLandmarks(civicItems, sampler, civicMat, galaxyMat, glassOffi
     }
   }
 
-  return group;
+  return { group, animatedCivic, extraCivicLabels };
 }
 
 /**
@@ -4022,18 +4794,21 @@ export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
   if (stationList.length > 0 || (platforms && platforms.length > 0)) {
     group.add(buildStationsAndPlatforms(stationList, platforms, sampler, stationMat));
   }
+  let civicHandles = null;
   if (civicItems.length > 0) {
-    group.add(
-      buildCivicLandmarks(
-        civicItems,
-        sampler,
-        civicMat,
-        galaxyMat,
-        glassOfficeMat,
-        meriaBrickMat,
-        emissiveMaterials,
-      ),
+    civicHandles = buildCivicLandmarks(
+      civicItems,
+      sampler,
+      civicMat,
+      galaxyMat,
+      glassOfficeMat,
+      meriaBrickMat,
+      emissiveMaterials,
     );
+    group.add(civicHandles.group);
+    for (const lbl of civicHandles.extraCivicLabels) {
+      extraLabels.push(lbl);
+    }
   }
   if (
     heroBrickList.length > 0 ||
@@ -4082,12 +4857,22 @@ export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
     extraLabels,
     update(elapsed) {
       momAndArchie.update(elapsed);
+      if (civicHandles) {
+        for (const item of civicHandles.animatedCivic) {
+          if (item.update) item.update(elapsed);
+        }
+      }
     },
     setTimeOfDay(tod) {
       for (const entry of emissiveMaterials) {
         if (tod === 'night') entry.mat.emissiveIntensity = entry.night;
         else if (tod === 'sunset') entry.mat.emissiveIntensity = entry.sunset;
         else entry.mat.emissiveIntensity = 0.0;
+      }
+      if (civicHandles) {
+        for (const item of civicHandles.animatedCivic) {
+          if (item.setTimeOfDay) item.setTimeOfDay(tod);
+        }
       }
     },
   };

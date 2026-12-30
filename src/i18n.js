@@ -60,7 +60,7 @@ export const UI_STRINGS = {
     `,
     helpBtnAria: 'Справка по управлению',
     helpModalTitle: 'Как управлять и летать',
-    helpModalHtmlTouch: `
+      helpModalHtmlTouch: `
       <div class="help-block">
         <div class="help-block-title">1. Режим «Обзор» (жесты двумя пальцами)</div>
         <ul class="help-list">
@@ -82,7 +82,7 @@ export const UI_STRINGS = {
         <div class="help-block-title">3. Быстрые перелёты</div>
         <ul class="help-list">
           <li><strong>«Карта»</strong> — тапните в любую точку миникарты для перелёта</li>
-          <li><strong>«Меню»</strong> — поиск любого адреса и 14 готовых мест</li>
+          <li><strong>«Меню»</strong> — поиск любого адреса и знаковые места</li>
           <li><strong>«Авто-тур»</strong> — автоматический кино-облёт города</li>
         </ul>
       </div>
@@ -240,7 +240,7 @@ export const UI_STRINGS = {
         <div class="help-block-title">3. Instant Flights</div>
         <ul class="help-list">
           <li><strong>"Map"</strong> — tap anywhere on the minimap to fly right there</li>
-          <li><strong>"Menu"</strong> — search any address or pick 14 landmarks</li>
+          <li><strong>"Menu"</strong> — search any address or pick top landmarks</li>
           <li><strong>"Auto-Tour"</strong> — guided cinematic flight across Sosnovy Bor</li>
         </ul>
       </div>
@@ -337,6 +337,7 @@ const EXACT_LABEL_EN = {
   'СКК «Энергетик»': 'Energetik Sports Complex',
   'ДК «Строитель»': 'Stroitel Palace of Culture',
   'ТРЦ «Галактика»': 'Galaktika Mall',
+  'Фонтан у ДК «Строитель»': 'DK Stroitel Fountain',
   'ТК «Пирамида»': 'Piramida Shopping Center',
   'ст. Калище': 'Kalishche Station',
   'ст. 80 км': '80 km Halt',

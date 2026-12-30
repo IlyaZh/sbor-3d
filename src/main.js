@@ -567,6 +567,21 @@ function buildSearchAndInspectIndex(data) {
       searchIndex.push(rec);
     }
   }
+
+  // Add Mom & Archie at пр. Героев, 29 to search so the family can fly straight to them via address/name search!
+  searchIndex.unshift({
+    nameRu: 'Мама и Арчи ❤️',
+    nameEn: 'Mom & Archie ❤️',
+    addrRu: 'проспект Героев, 29',
+    addrEn: '29 Geroev Ave',
+    rawType: 'apartments',
+    height: 2,
+    floors: 1,
+    cx: -445.1,
+    cz: -1115.1,
+    presetKey: 'mom_archie',
+    searchKey: 'мама и арчи mom archie проспект героев 29 geroev 29',
+  });
 }
 
 function showBuildingInfo(rec, refPos = camera.position) {
@@ -594,9 +609,23 @@ function showBuildingInfo(rec, refPos = camera.position) {
 
 function flyToBuilding(rec) {
   if (!cityHandles) return;
+  if (rec.presetKey) {
+    controller.stopTour();
+    controller.focusPreset(rec.presetKey, 1.45);
+    if (isMobileViewport()) setHudCollapsed(true);
+    return;
+  }
   const y = cityHandles.sampler.getLandElevation(rec.cx, rec.cz);
   const offset = Math.max(65, rec.height * 2.4 + 35);
-  const targetPos = new THREE.Vector3(rec.cx + offset * 0.72, y + Math.max(38, rec.height * 1.6), rec.cz + offset * 0.72);
+  // Approach DK Stroitel from the Western fountain square; approach Galaktika from the SE rotunda plaza
+  const isDk = /строитель/i.test(rec.nameRu || '');
+  const dxSign = isDk ? -0.92 : 0.72;
+  const dzSign = isDk ? 0.22 : 0.72;
+  const targetPos = new THREE.Vector3(
+    rec.cx + offset * dxSign,
+    y + Math.max(32, rec.height * 1.55),
+    rec.cz + offset * dzSign,
+  );
   const targetLook = new THREE.Vector3(rec.cx, y + rec.height * 0.45, rec.cz);
   controller.stopTour();
   controller.flyTo(targetPos, targetLook, 1.45);

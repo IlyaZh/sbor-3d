@@ -65,8 +65,18 @@ export const CAMERA_PRESETS = {
   },
 };
 
-// Keep macro Auto-Tour flying smoothly between neighborhood/landmark vistas
-const TOUR_STOPS = Object.keys(CAMERA_PRESETS).filter((k) => k !== 'mom_archie');
+// Keep macro Auto-Tour focused on the 9 primary curated landmarks
+const TOUR_STOPS = [
+  'geroev',
+  'andersengrad',
+  'kotlovan',
+  'cathedral',
+  'meria',
+  'kalishche',
+  'bridge',
+  'goi',
+  'laes',
+];
 
 export const DEFAULT_CAMERA_POS = CAMERA_PRESETS.center.pos;
 export const DEFAULT_CAMERA_LOOK_AT = CAMERA_PRESETS.center.lookAt;
