@@ -39,14 +39,49 @@
     <div id="mobile-topbar" class="mobile-topbar">
       <button id="btn-open-hud" class="floating-pill primary" type="button" aria-label="Открыть меню">
         <span class="pill-icon">☰</span>
-        <span>Меню</span>
+        <span id="mobile-menu-label">Меню</span>
       </button>
       <button id="btn-mobile-tour" class="floating-pill" type="button" aria-label="Авто-тур">
         <span>Авто-тур</span>
       </button>
       <button id="btn-toggle-minimap" class="floating-pill" type="button" aria-label="Показать или скрыть карту">
-        <span>Карта</span>
+        <span id="mobile-map-label">Карта</span>
       </button>
+      <button id="btn-mobile-lang" class="floating-pill lang-floating" type="button" aria-label="Switch language">
+        EN
+      </button>
+      <button id="btn-mobile-help" class="floating-pill help-floating" type="button" aria-label="Справка по управлению">
+        ?
+      </button>
+    </div>
+
+    <!-- On-screen Touch Flight Controls (active on touch devices in Fly mode) -->
+    <div id="touch-fly-controls" class="touch-fly-controls hidden" aria-hidden="true">
+      <div id="touch-joystick" class="touch-joystick">
+        <div id="touch-joystick-knob" class="touch-joystick-knob"></div>
+      </div>
+      <div class="touch-alt-stack">
+        <button id="btn-touch-exit-fly" class="touch-alt-btn exit-fly" type="button">Обзор</button>
+        <button id="btn-touch-up" class="touch-alt-btn" type="button" aria-label="Вверх">▲</button>
+        <button id="btn-touch-down" class="touch-alt-btn" type="button" aria-label="Вниз">▼</button>
+      </div>
+    </div>
+
+    <!-- Controls & Flight Help Modal -->
+    <div id="help-modal" class="help-modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+      <div class="help-card">
+        <div class="help-card-header">
+          <h2 id="help-modal-title" class="help-card-title">Как управлять и летать</h2>
+          <button id="btn-help-close-x" class="info-close" type="button" aria-label="Закрыть">×</button>
+        </div>
+        <div id="help-modal-body" class="help-card-body"></div>
+        <div class="help-card-actions">
+          <button id="btn-help-toggle-fly" class="hud-btn primary" type="button">
+            Включить свободный полёт (джойстик)
+          </button>
+          <button id="btn-help-got-it" class="hud-btn" type="button">Понятно</button>
+        </div>
+      </div>
     </div>
 
     <!-- Backdrop for mobile drawer -->
@@ -55,18 +90,23 @@
     <!-- Interactive Minimap Radar (bottom-right) -->
     <div id="minimap-wrap" class="minimap-wrap" title="Кликните по карте для перелёта">
       <canvas id="minimap-canvas" width="152" height="152"></canvas>
-      <div class="minimap-label">Карта • тап для перелёта</div>
+      <div id="minimap-label" class="minimap-label">Карта • тап для перелёта</div>
     </div>
 
     <!-- Minimal HUD -->
     <aside id="hud" class="hud">
       <div class="hud-header">
         <div>
-          <h1 class="hud-title">Сосновый Бор</h1>
+          <h1 id="hud-title" class="hud-title">Сосновый Бор</h1>
           <div class="hud-subtitle" id="scene-stats">OSM + DEM → Three.js</div>
         </div>
         <div class="hud-header-right">
+          <div class="lang-switch" role="group" aria-label="Language / Язык">
+            <button type="button" class="lang-btn active" data-lang="ru">RU</button>
+            <button type="button" class="lang-btn" data-lang="en">EN</button>
+          </div>
           <span id="mode-badge" class="mode-badge">Полёт</span>
+          <button id="btn-hud-help" class="hud-collapse-btn help-icon-btn" type="button" title="Справка по управлению" aria-label="Справка по управлению">?</button>
           <button id="btn-close-hud" class="hud-collapse-btn" type="button" title="Свернуть меню" aria-label="Свернуть меню">×</button>
         </div>
       </div>
@@ -89,21 +129,21 @@
           <span id="fps-value" class="metric-value">--</span>
         </div>
         <div class="metric">
-          <span class="metric-label">Высота</span>
+          <span id="alt-label" class="metric-label">Высота</span>
           <span id="alt-value" class="metric-value">100 м</span>
         </div>
       </div>
 
       <div class="hud-section">
         <div class="quality-header">
-          <span class="metric-label">Время и сезон</span>
+          <span id="time-section-label" class="metric-label">Время и сезон</span>
         </div>
-        <div class="time-pills" role="group" aria-label="Время суток">
+        <div id="time-pills-group" class="time-pills" role="group" aria-label="Время суток">
           <button type="button" class="q-pill active" data-time="day">День</button>
           <button type="button" class="q-pill" data-time="sunset">Закат</button>
           <button type="button" class="q-pill" data-time="night">Ночь</button>
         </div>
-        <div class="time-pills" role="group" aria-label="Сезон и погода">
+        <div id="season-pills-group" class="time-pills" role="group" aria-label="Сезон и погода">
           <button type="button" class="q-pill active" data-season="summer">Лето</button>
           <button type="button" class="q-pill" data-season="winter">Зима</button>
           <button type="button" class="q-pill" data-season="snow">Снег</button>
@@ -112,10 +152,10 @@
 
       <div class="hud-section">
         <div class="quality-header">
-          <span class="metric-label">Качество</span>
+          <span id="quality-section-label" class="metric-label">Качество</span>
           <span id="quality-status" class="quality-status">Авто → Высокое</span>
         </div>
-        <div class="quality-pills" role="group" aria-label="Качество графики">
+        <div id="quality-pills-group" class="quality-pills" role="group" aria-label="Качество графики">
           <button type="button" class="q-pill active" data-quality="auto">Авто</button>
           <button type="button" class="q-pill" data-quality="high">Макс</button>
           <button type="button" class="q-pill" data-quality="medium">Сред</button>
@@ -124,15 +164,15 @@
         <div class="quality-toggles">
           <label class="toggle-chip">
             <input type="checkbox" id="toggle-shadows" checked />
-            <span>Тени</span>
+            <span id="label-shadows">Тени</span>
           </label>
           <label class="toggle-chip">
             <input type="checkbox" id="toggle-edges" checked />
-            <span>Контуры</span>
+            <span id="label-edges">Контуры</span>
           </label>
           <label class="toggle-chip">
             <input type="checkbox" id="toggle-labels" checked />
-            <span>Метки</span>
+            <span id="label-labels">Метки</span>
           </label>
         </div>
       </div>

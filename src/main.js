@@ -3,13 +3,20 @@ import { buildCityScene } from './sceneBuilder.js';
 import { buildLivingCity } from './livingCity.js';
 import { buildAtmosphere } from './atmosphere.js';
 import { CameraController } from './controls.js';
+import {
+  UI_STRINGS,
+  detectInitialLang,
+  translateLabelEn,
+  translateStreetEn,
+  transliterateRu,
+} from './i18n.js';
 
 const SHADOW_EXTENT = 5400;
 
 const QUALITY_TIERS = [
-  { id: 'low', label: 'Низкое', dprCap: 1.0, shadows: false, treeDensity: 0.25, edges: false },
-  { id: 'medium', label: 'Среднее', dprCap: 1.25, shadows: true, treeDensity: 0.6, edges: false },
-  { id: 'high', label: 'Высокое', dprCap: 1.75, shadows: true, treeDensity: 1.0, edges: true },
+  { id: 'low', dprCap: 1.0, shadows: false, treeDensity: 0.25, edges: false },
+  { id: 'medium', dprCap: 1.25, shadows: true, treeDensity: 0.6, edges: false },
+  { id: 'high', dprCap: 1.75, shadows: true, treeDensity: 1.0, edges: true },
 ];
 
 const TIME_PRESETS = {
@@ -60,35 +67,28 @@ const TIME_PRESETS = {
   },
 };
 
-const BUILDING_TYPE_RU = {
-  apartments: 'Многоквартирный дом',
-  house: 'Частный дом',
-  detached: 'Коттедж',
-  retail: 'Торговое здание',
-  commercial: 'Коммерческое здание',
-  office: 'Офисное здание',
-  public: 'Общественное здание',
-  school: 'Школа',
-  kindergarten: 'Детский сад',
-  church: 'Храм',
-  cathedral: 'Собор',
-  industrial: 'Промышленный корпус',
-  warehouse: 'Склад',
-  garages: 'Гаражи',
-  garage: 'Гараж',
-  train_station: 'Ж/д вокзал',
-  yes: 'Здание',
-};
+let currentLang = detectInitialLang();
+const tr = () => UI_STRINGS[currentLang] || UI_STRINGS.ru;
 
 // DOM references
 const canvas = document.getElementById('scene-canvas');
+const hudTitleEl = document.getElementById('hud-title');
 const labelsLayer = document.getElementById('labels-layer');
 const loadingOverlay = document.getElementById('loading-overlay');
 const loadingText = document.getElementById('loading-text');
 const sceneStatsEl = document.getElementById('scene-stats');
 const modeBadgeEl = document.getElementById('mode-badge');
 const fpsValueEl = document.getElementById('fps-value');
+const altLabelEl = document.getElementById('alt-label');
 const altValueEl = document.getElementById('alt-value');
+const timeSectionLabelEl = document.getElementById('time-section-label');
+const timePillsGroupEl = document.getElementById('time-pills-group');
+const seasonPillsGroupEl = document.getElementById('season-pills-group');
+const qualitySectionLabelEl = document.getElementById('quality-section-label');
+const qualityPillsGroupEl = document.getElementById('quality-pills-group');
+const labelShadowsEl = document.getElementById('label-shadows');
+const labelEdgesEl = document.getElementById('label-edges');
+const labelLabelsEl = document.getElementById('label-labels');
 const controlsHelpEl = document.getElementById('controls-help');
 const btnToggleMode = document.getElementById('btn-toggle-mode');
 const btnAutoTour = document.getElementById('btn-auto-tour');
@@ -96,6 +96,7 @@ const presetButtons = document.querySelectorAll('[data-preset]');
 const qualityButtons = document.querySelectorAll('[data-quality]');
 const timeButtons = document.querySelectorAll('[data-time]');
 const seasonButtons = document.querySelectorAll('[data-season]');
+const langButtons = document.querySelectorAll('[data-lang]');
 const qualityStatusEl = document.getElementById('quality-status');
 const toggleEdgesEl = document.getElementById('toggle-edges');
 const toggleShadowsEl = document.getElementById('toggle-shadows');
@@ -109,8 +110,26 @@ const infoTitleEl = document.getElementById('info-title');
 const infoMetaEl = document.getElementById('info-meta');
 const infoCloseBtn = document.getElementById('info-close');
 const minimapWrapEl = document.getElementById('minimap-wrap');
+const minimapLabelEl = document.getElementById('minimap-label');
 const minimapCanvas = document.getElementById('minimap-canvas');
 const btnOpenHud = document.getElementById('btn-open-hud');
+const mobileMenuLabelEl = document.getElementById('mobile-menu-label');
+const mobileMapLabelEl = document.getElementById('mobile-map-label');
+const btnMobileLang = document.getElementById('btn-mobile-lang');
+const btnMobileHelp = document.getElementById('btn-mobile-help');
+const btnHudHelp = document.getElementById('btn-hud-help');
+const helpModalEl = document.getElementById('help-modal');
+const helpModalTitleEl = document.getElementById('help-modal-title');
+const helpModalBodyEl = document.getElementById('help-modal-body');
+const btnHelpCloseX = document.getElementById('btn-help-close-x');
+const btnHelpGotIt = document.getElementById('btn-help-got-it');
+const btnHelpToggleFly = document.getElementById('btn-help-toggle-fly');
+const touchFlyControlsEl = document.getElementById('touch-fly-controls');
+const touchJoystickEl = document.getElementById('touch-joystick');
+const touchJoystickKnobEl = document.getElementById('touch-joystick-knob');
+const btnTouchExitFly = document.getElementById('btn-touch-exit-fly');
+const btnTouchUp = document.getElementById('btn-touch-up');
+const btnTouchDown = document.getElementById('btn-touch-down');
 const btnCloseHud = document.getElementById('btn-close-hud');
 const btnMobileTour = document.getElementById('btn-mobile-tour');
 const btnToggleMinimap = document.getElementById('btn-toggle-minimap');
@@ -239,6 +258,9 @@ let cityDataRaw = null;
 let searchIndex = [];
 let buildingLookup = [];
 let minimapBaseCanvas = null;
+let activeInspectedRec = null;
+let activeInspectedRefPos = null;
+let sceneCounts = null;
 
 let currentTimeOfDay = 'day';
 let currentSeason = 'summer';
@@ -345,8 +367,10 @@ function applyQualityTier(tierIndex) {
   if (toggleEdgesEl) toggleEdgesEl.checked = edgesOn;
 
   if (qualityStatusEl) {
+    const t = tr();
+    const tierLabel = t.qualityTiers[tier.id] || tier.id;
     qualityStatusEl.textContent =
-      qualityMode === 'auto' ? `Авто → ${tier.label}` : tier.label;
+      qualityMode === 'auto' ? `${t.qualityAutoPrefix} ${tierLabel}` : tierLabel;
   }
 
   qualityButtons.forEach((btn) => {
@@ -428,10 +452,14 @@ function initLabels(labels) {
   for (const l of labels) {
     const el = document.createElement('div');
     el.className = `map-label kind-${l.kind}`;
-    el.textContent = l.text;
+    const textRu = l.text;
+    const textEn = translateLabelEn(l.text);
+    el.textContent = currentLang === 'en' ? textEn : textRu;
     labelsLayer.appendChild(el);
     labelNodes.push({
       el,
+      textRu,
+      textEn,
       pos: new THREE.Vector3(l.x, l.y, l.z),
       kind: l.kind,
       maxDist: l.kind === 'street' ? 1900 : l.kind === 'water' ? 6500 : 8500,
@@ -474,7 +502,15 @@ function updateLabels() {
   }
 }
 
-// Building Search Index & Click-to-Inspect
+// Building Search Index & Click-to-Inspect (bilingual RU + EN!)
+function formatBuildingTitle(rec, lang) {
+  const t = UI_STRINGS[lang] || UI_STRINGS.ru;
+  const name = lang === 'en' ? rec.nameEn : rec.nameRu;
+  const addr = lang === 'en' ? rec.addrEn : rec.addrRu;
+  const typeLabel = t.buildingTypes[rec.rawType] || rec.rawType || t.infoDefaultTitle;
+  return name ? (addr ? `${name} (${addr})` : name) : addr || typeLabel;
+}
+
 function buildSearchAndInspectIndex(data) {
   searchIndex = [];
   buildingLookup = [];
@@ -494,14 +530,22 @@ function buildSearchAndInspectIndex(data) {
     cx /= b.points.length;
     cz /= b.points.length;
 
-    const addr = [b.street, b.housenumber].filter(Boolean).join(', ');
-    const title = b.name ? (addr ? `${b.name} (${addr})` : b.name) : addr || BUILDING_TYPE_RU[b.type] || 'Здание';
+    const nameRu = b.name || '';
+    const nameEn = nameRu ? translateLabelEn(nameRu) : '';
+    const streetRu = b.street || '';
+    const streetEn = streetRu ? translateStreetEn(streetRu) : '';
+    const hn = b.housenumber || '';
+    const hnEn = hn ? transliterateRu(hn) : '';
+
+    const addrRu = [streetRu, hn].filter(Boolean).join(', ');
+    const addrEn = [hnEn, streetEn].filter(Boolean).join(' ');
 
     const rec = {
-      title,
-      name: b.name || '',
-      addr,
-      type: BUILDING_TYPE_RU[b.type] || b.type || 'Здание',
+      nameRu,
+      nameEn,
+      addrRu,
+      addrEn,
+      rawType: b.type || 'yes',
       height: Math.round(b.height || 15),
       floors: Math.max(1, Math.round((b.height || 15) / 3)),
       cx,
@@ -510,11 +554,11 @@ function buildSearchAndInspectIndex(data) {
       maxX,
       minZ,
       maxZ,
-      searchKey: `${b.name || ''} ${b.street || ''} ${b.housenumber || ''}`.toLowerCase(),
+      searchKey: `${nameRu} ${nameEn} ${streetRu} ${streetEn} ${hn} ${hnEn}`.toLowerCase(),
     };
 
     buildingLookup.push(rec);
-    if (b.name || (b.street && b.housenumber)) {
+    if (nameRu || (streetRu && hn)) {
       searchIndex.push(rec);
     }
   }
@@ -522,13 +566,20 @@ function buildSearchAndInspectIndex(data) {
 
 function showBuildingInfo(rec, refPos = camera.position) {
   if (!infoCardEl || !rec) return;
-  infoTitleEl.textContent = rec.name || rec.addr || rec.type;
-  const dist = Math.round(Math.hypot(refPos.x - rec.cx, refPos.z - rec.cz));
+  activeInspectedRec = rec;
+  activeInspectedRefPos = refPos.clone ? refPos.clone() : camera.position.clone();
+  const t = tr();
+  const name = currentLang === 'en' ? rec.nameEn : rec.nameRu;
+  const addr = currentLang === 'en' ? rec.addrEn : rec.addrRu;
+  const typeLabel = t.buildingTypes[rec.rawType] || rec.rawType || t.infoDefaultTitle;
+
+  infoTitleEl.textContent = name || addr || typeLabel;
+  const dist = Math.round(Math.hypot(activeInspectedRefPos.x - rec.cx, activeInspectedRefPos.z - rec.cz));
   const lines = [];
-  if (rec.addr && rec.name) lines.push(`Адрес: ${rec.addr}`);
-  lines.push(`Тип: ${rec.type}`);
-  lines.push(`Высота: ~${rec.height} м (~${rec.floors} эт.)`);
-  lines.push(`До камеры: ${dist} м`);
+  if (addr && name) lines.push(`${t.infoAddress}: ${addr}`);
+  lines.push(`${t.infoType}: ${typeLabel}`);
+  lines.push(t.infoHeight(rec.height, rec.floors));
+  lines.push(t.infoDistance(dist));
   infoMetaEl.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
   infoCardEl.classList.remove('hidden');
   if (isMobileViewport()) {
@@ -553,49 +604,54 @@ function flyToBuilding(rec) {
 if (infoCloseBtn) {
   infoCloseBtn.addEventListener('click', (e) => {
     e.stopPropagation();
+    activeInspectedRec = null;
     infoCardEl.classList.add('hidden');
   });
 }
 
-if (searchInputEl && searchResultsEl) {
-  searchInputEl.addEventListener('input', () => {
-    const q = searchInputEl.value.trim().toLowerCase();
-    if (q.length < 2) {
-      searchResultsEl.classList.add('hidden');
-      searchResultsEl.innerHTML = '';
-      return;
-    }
-    const tokens = q.split(/\s+/).filter(Boolean);
-    const matches = [];
-    for (let i = 0; i < searchIndex.length && matches.length < 7; i++) {
-      const item = searchIndex[i];
-      if (tokens.every((tok) => item.searchKey.includes(tok))) {
-        matches.push(item);
-      }
-    }
-
-    if (matches.length === 0) {
-      searchResultsEl.innerHTML = '<div class="search-empty">Ничего не найдено</div>';
-      searchResultsEl.classList.remove('hidden');
-      return;
-    }
-
+function renderSearchDropdown() {
+  if (!searchInputEl || !searchResultsEl) return;
+  const q = searchInputEl.value.trim().toLowerCase();
+  if (q.length < 2) {
+    searchResultsEl.classList.add('hidden');
     searchResultsEl.innerHTML = '';
-    for (const m of matches) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'search-item';
-      btn.textContent = m.title;
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        searchInputEl.value = m.title;
-        searchResultsEl.classList.add('hidden');
-        flyToBuilding(m);
-      });
-      searchResultsEl.appendChild(btn);
+    return;
+  }
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const matches = [];
+  for (let i = 0; i < searchIndex.length && matches.length < 7; i++) {
+    const item = searchIndex[i];
+    if (tokens.every((tok) => item.searchKey.includes(tok))) {
+      matches.push(item);
     }
+  }
+
+  if (matches.length === 0) {
+    searchResultsEl.innerHTML = `<div class="search-empty">${tr().searchEmpty}</div>`;
     searchResultsEl.classList.remove('hidden');
-  });
+    return;
+  }
+
+  searchResultsEl.innerHTML = '';
+  for (const m of matches) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'search-item';
+    const label = formatBuildingTitle(m, currentLang);
+    btn.textContent = label;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      searchInputEl.value = formatBuildingTitle(m, currentLang);
+      searchResultsEl.classList.add('hidden');
+      flyToBuilding(m);
+    });
+    searchResultsEl.appendChild(btn);
+  }
+  searchResultsEl.classList.remove('hidden');
+}
+
+if (searchInputEl && searchResultsEl) {
+  searchInputEl.addEventListener('input', renderSearchDropdown);
 
   searchInputEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -773,34 +829,46 @@ function updateMinimap() {
   ctx.stroke();
 }
 
-// UI mode & tour helpers
+// UI mode, tour & language helpers
+function updateTourButtonsUI(active) {
+  const t = tr();
+  const label = active ? t.stopTour : t.autoTour;
+  if (btnAutoTour) {
+    btnAutoTour.classList.toggle('active', active);
+    btnAutoTour.textContent = label;
+  }
+  if (btnMobileTour) {
+    btnMobileTour.classList.toggle('active', active);
+    btnMobileTour.textContent = label;
+  }
+}
+
 function updateModeUI(mode, isLocked) {
+  const t = tr();
   document.body.classList.toggle('mode-orbit', mode === 'orbit');
+  const showTouchPad = (isTouchDevice || isMobileViewport()) && mode === 'fly';
+  if (touchFlyControlsEl) {
+    touchFlyControlsEl.classList.toggle('hidden', !showTouchPad);
+  }
+  if (showTouchPad && isMobileViewport()) {
+    setMinimapVisible(false);
+  }
+  if (btnHelpToggleFly) {
+    btnHelpToggleFly.textContent = mode === 'fly' ? t.helpBackOrbitBtn : t.helpStartFlyBtn;
+  }
 
   if (mode === 'fly') {
-    modeBadgeEl.textContent = 'Полёт';
+    modeBadgeEl.textContent = t.modeFly;
     modeBadgeEl.classList.remove('orbit');
-    btnToggleMode.textContent = 'Режим: Обзор (Tab)';
-    controlsHelpEl.innerHTML = `
-      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — полёт, <kbd>Shift</kbd> — ×3</div>
-      <div><kbd>Space</kbd>/<kbd>E</kbd> — вверх, <kbd>Ctrl</kbd>/<kbd>Q</kbd> — вниз</div>
-      <div><kbd>Tab</kbd> — смена режима камеры</div>
-    `;
-    flyPromptEl.classList.toggle('hidden', isLocked);
-    crosshairEl.classList.toggle('hidden', !isLocked);
+    btnToggleMode.textContent = t.switchToOrbit;
+    controlsHelpEl.innerHTML = isTouchDevice ? t.helpFlyTouch : t.helpFly;
+    flyPromptEl.classList.toggle('hidden', isLocked || isTouchDevice);
+    crosshairEl.classList.toggle('hidden', !isLocked || isTouchDevice);
   } else {
-    modeBadgeEl.textContent = 'Обзор';
+    modeBadgeEl.textContent = t.modeOrbit;
     modeBadgeEl.classList.add('orbit');
-    btnToggleMode.textContent = 'Режим: Полёт (Tab)';
-    controlsHelpEl.innerHTML = isTouchDevice
-      ? `
-      <div><strong>1 палец</strong> — вращение / тап по дому</div>
-      <div><strong>2 пальца</strong> — зум и панорама</div>
-    `
-      : `
-      <div><kbd>ЛКМ</kbd> — вращение / клик по дому</div>
-      <div><kbd>ПКМ</kbd> — панорама, <kbd>Колесо</kbd> — зум</div>
-    `;
+    btnToggleMode.textContent = t.switchToFly;
+    controlsHelpEl.innerHTML = isTouchDevice ? t.helpOrbitTouch : t.helpOrbitDesktop;
     flyPromptEl.classList.add('hidden');
     crosshairEl.classList.add('hidden');
   }
@@ -810,22 +878,284 @@ const controller = new CameraController(camera, canvas, {
   initialMode: isTouchDevice || isMobileViewport() ? 'orbit' : 'fly',
   onModeChange: (mode, isLocked) => updateModeUI(mode, isLocked),
   onPointerLockChange: (isLocked) => updateModeUI(controller.mode, isLocked),
-  onTourChange: (active) => {
-    if (btnAutoTour) {
-      btnAutoTour.classList.toggle('active', active);
-      btnAutoTour.textContent = active ? 'Стоп тур' : 'Авто-тур';
-    }
-    if (btnMobileTour) {
-      btnMobileTour.classList.toggle('active', active);
-      btnMobileTour.textContent = active ? 'Стоп тур' : 'Авто-тур';
+  onPresetFocus: (name, duration, isTour) => {
+    if (name === 'kalishche' && livingCity) {
+      livingCity.cueTrainAtKalishche(isTour ? duration + 1.2 : duration + 0.7);
     }
   },
+  onTourChange: (active) => updateTourButtonsUI(active),
 });
+
+function applyLanguage(lang) {
+  if (lang !== 'ru' && lang !== 'en') return;
+  currentLang = lang;
+  try {
+    window.localStorage.setItem('sbor_lang', lang);
+  } catch {
+    // ignore storage errors
+  }
+
+  const t = tr();
+  document.documentElement.lang = lang;
+  document.title = t.pageTitle;
+
+  if (hudTitleEl) hudTitleEl.textContent = t.cityTitle;
+  if (sceneStatsEl) {
+    sceneStatsEl.textContent = sceneCounts
+      ? t.statsFormat(sceneCounts.b, sceneCounts.r, sceneCounts.t)
+      : t.subtitleDefault;
+  }
+  if (loadingOverlay && !loadingOverlay.classList.contains('hidden') && loadingText) {
+    loadingText.textContent = cityDataRaw ? t.loadingBuild : t.loadingInitial;
+  }
+  if (flyPromptEl) flyPromptEl.innerHTML = t.flyPrompt;
+
+  if (mobileMenuLabelEl) mobileMenuLabelEl.textContent = t.menuBtn;
+  if (btnOpenHud) btnOpenHud.setAttribute('aria-label', t.openMenuAria);
+  if (mobileMapLabelEl) mobileMapLabelEl.textContent = t.mapBtn;
+  if (btnToggleMinimap) btnToggleMinimap.setAttribute('aria-label', t.toggleMapAria);
+  if (btnCloseHud) {
+    btnCloseHud.title = t.collapseMenuTitle;
+    btnCloseHud.setAttribute('aria-label', t.collapseMenuTitle);
+  }
+  if (infoCloseBtn) infoCloseBtn.setAttribute('aria-label', t.closeAria);
+  if (minimapWrapEl) minimapWrapEl.title = t.minimapTitle;
+  if (minimapLabelEl) minimapLabelEl.textContent = t.minimapLabel;
+
+  if (searchInputEl) searchInputEl.placeholder = t.searchPlaceholder;
+  if (altLabelEl) altLabelEl.textContent = t.altitudeLabel;
+  if (altValueEl) altValueEl.textContent = `${Math.round(camera.position.y)} ${t.unitMeter}`;
+  if (timeSectionLabelEl) timeSectionLabelEl.textContent = t.timeAndSeason;
+  if (timePillsGroupEl) timePillsGroupEl.setAttribute('aria-label', t.timeGroupAria);
+  if (seasonPillsGroupEl) seasonPillsGroupEl.setAttribute('aria-label', t.seasonGroupAria);
+  if (qualitySectionLabelEl) qualitySectionLabelEl.textContent = t.qualityLabel;
+  if (qualityPillsGroupEl) qualityPillsGroupEl.setAttribute('aria-label', t.qualityGroupAria);
+
+  if (labelShadowsEl) labelShadowsEl.textContent = t.toggles.shadows;
+  if (labelEdgesEl) labelEdgesEl.textContent = t.toggles.edges;
+  if (labelLabelsEl) labelLabelsEl.textContent = t.toggles.labels;
+
+  timeButtons.forEach((btn) => {
+    const key = btn.dataset.time;
+    if (t.time[key]) btn.textContent = t.time[key];
+  });
+  seasonButtons.forEach((btn) => {
+    const key = btn.dataset.season;
+    if (t.season[key]) btn.textContent = t.season[key];
+  });
+  qualityButtons.forEach((btn) => {
+    const key = btn.dataset.quality;
+    if (t.qualityPills[key]) btn.textContent = t.qualityPills[key];
+  });
+  presetButtons.forEach((btn) => {
+    const key = btn.dataset.preset;
+    if (t.presets[key]) btn.textContent = t.presets[key];
+  });
+
+  langButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.lang === lang);
+  });
+  if (btnMobileLang) {
+    // Show the target language to switch to with one tap on mobile
+    btnMobileLang.textContent = lang === 'ru' ? 'EN' : 'RU';
+  }
+  if (btnMobileHelp) btnMobileHelp.setAttribute('aria-label', t.helpBtnAria);
+  if (btnHudHelp) {
+    btnHudHelp.title = t.helpBtnAria;
+    btnHudHelp.setAttribute('aria-label', t.helpBtnAria);
+  }
+  if (helpModalTitleEl) helpModalTitleEl.textContent = t.helpModalTitle;
+  if (helpModalBodyEl) {
+    helpModalBodyEl.innerHTML =
+      isTouchDevice || isMobileViewport() ? t.helpModalHtmlTouch : t.helpModalHtmlDesktop;
+  }
+  if (btnHelpCloseX) btnHelpCloseX.setAttribute('aria-label', t.closeAria);
+  if (btnHelpGotIt) btnHelpGotIt.textContent = t.helpCloseBtn;
+  if (btnTouchExitFly) btnTouchExitFly.textContent = t.touchExitFly;
+  if (btnTouchUp) btnTouchUp.setAttribute('aria-label', t.touchUpAria);
+  if (btnTouchDown) btnTouchDown.setAttribute('aria-label', t.touchDownAria);
+
+  // Update 3D floating map labels
+  for (let i = 0; i < labelNodes.length; i++) {
+    const item = labelNodes[i];
+    item.el.textContent = lang === 'en' ? item.textEn : item.textRu;
+  }
+
+  // Refresh dynamic UI sections
+  applyQualityTier(currentTierIndex);
+  updateModeUI(controller.mode, controller.flyControls.isLocked);
+  updateTourButtonsUI(controller.tourActive);
+
+  if (activeInspectedRec && infoCardEl && !infoCardEl.classList.contains('hidden')) {
+    showBuildingInfo(activeInspectedRec, activeInspectedRefPos || camera.position);
+  }
+  if (searchResultsEl && !searchResultsEl.classList.contains('hidden')) {
+    renderSearchDropdown();
+  }
+}
+
+langButtons.forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    applyLanguage(btn.dataset.lang);
+  });
+});
+
+if (btnMobileLang) {
+  btnMobileLang.addEventListener('click', (e) => {
+    e.stopPropagation();
+    applyLanguage(currentLang === 'ru' ? 'en' : 'ru');
+  });
+}
 
 btnToggleMode.addEventListener('click', (e) => {
   e.stopPropagation();
   controller.toggleMode();
+  if (isMobileViewport() && controller.mode === 'fly') {
+    setHudCollapsed(true);
+  }
 });
+
+// Help Modal & On-screen Touch Flight Controls
+function setHelpModalOpen(open) {
+  if (!helpModalEl) return;
+  if (open && helpModalBodyEl) {
+    const t = tr();
+    helpModalBodyEl.innerHTML =
+      isTouchDevice || isMobileViewport() ? t.helpModalHtmlTouch : t.helpModalHtmlDesktop;
+  }
+  helpModalEl.classList.toggle('hidden', !open);
+}
+
+if (btnMobileHelp) {
+  btnMobileHelp.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHelpModalOpen(true);
+  });
+}
+if (btnHudHelp) {
+  btnHudHelp.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHelpModalOpen(true);
+  });
+}
+if (btnHelpCloseX) {
+  btnHelpCloseX.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHelpModalOpen(false);
+  });
+}
+if (btnHelpGotIt) {
+  btnHelpGotIt.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setHelpModalOpen(false);
+  });
+}
+if (helpModalEl) {
+  helpModalEl.addEventListener('click', (e) => {
+    if (e.target === helpModalEl) setHelpModalOpen(false);
+  });
+}
+if (btnHelpToggleFly) {
+  btnHelpToggleFly.addEventListener('click', (e) => {
+    e.stopPropagation();
+    controller.toggleMode();
+    setHelpModalOpen(false);
+    if (isMobileViewport()) {
+      setHudCollapsed(true);
+    }
+  });
+}
+if (btnTouchExitFly) {
+  btnTouchExitFly.addEventListener('click', (e) => {
+    e.stopPropagation();
+    controller.setMode('orbit');
+  });
+}
+
+// Virtual thumb-stick for smooth mobile free flight
+if (touchJoystickEl && touchJoystickKnobEl) {
+  let stickPointerId = null;
+  const maxRadius = 36;
+
+  const updateStick = (clientX, clientY) => {
+    const rect = touchJoystickEl.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxRadius) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+    touchJoystickKnobEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    const normStrafe = dx / maxRadius;
+    const normForward = -dy / maxRadius;
+    const boost = dist >= maxRadius * 0.88;
+    controller.setTouchMove(normForward, normStrafe, controller.touchMove.vertical, boost);
+  };
+
+  const resetStick = () => {
+    stickPointerId = null;
+    touchJoystickKnobEl.style.transform = 'translate3d(0, 0, 0)';
+    controller.setTouchMove(0, 0, controller.touchMove.vertical, false);
+  };
+
+  touchJoystickEl.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    if (stickPointerId !== null) return;
+    stickPointerId = e.pointerId;
+    touchJoystickEl.setPointerCapture(e.pointerId);
+    updateStick(e.clientX, e.clientY);
+  });
+
+  touchJoystickEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== stickPointerId) return;
+    updateStick(e.clientX, e.clientY);
+  });
+
+  touchJoystickEl.addEventListener('pointerup', (e) => {
+    if (e.pointerId === stickPointerId) resetStick();
+  });
+  touchJoystickEl.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === stickPointerId) resetStick();
+  });
+}
+
+// Climb (▲) and Descend (▼) hold buttons for mobile free flight
+function bindHoldVerticalBtn(btn, dirVal) {
+  if (!btn) return;
+  const start = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    btn.classList.add('pressed');
+    controller.setTouchMove(
+      controller.touchMove.forward,
+      controller.touchMove.strafe,
+      dirVal,
+      controller.touchMove.boost,
+    );
+  };
+  const end = (e) => {
+    e.stopPropagation();
+    btn.classList.remove('pressed');
+    if (controller.touchMove.vertical === dirVal) {
+      controller.setTouchMove(
+        controller.touchMove.forward,
+        controller.touchMove.strafe,
+        0,
+        controller.touchMove.boost,
+      );
+    }
+  };
+  btn.addEventListener('pointerdown', start);
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('pointerleave', end);
+}
+bindHoldVerticalBtn(btnTouchUp, 1);
+bindHoldVerticalBtn(btnTouchDown, -1);
 
 if (btnAutoTour) {
   btnAutoTour.addEventListener('click', (e) => {
@@ -868,9 +1198,9 @@ async function initCity() {
   try {
     const resp = await fetch(`${import.meta.env.BASE_URL}data/sosnovy_bor.json`);
     if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}: не найден public/data/sosnovy_bor.json`);
+      throw new Error(`HTTP ${resp.status}: public/data/sosnovy_bor.json`);
     }
-    loadingText.textContent = 'Построение Соснового Бора, транспорта и атмосферы...';
+    loadingText.textContent = tr().loadingBuild;
     const data = await resp.json();
     cityDataRaw = data;
 
@@ -891,11 +1221,12 @@ async function initCity() {
     const bCount = (data.buildings || []).length;
     const rCount = (data.roads || []).length;
     const tCount = cityHandles.treeCount || 0;
-    sceneStatsEl.textContent = `${bCount} зданий • ${rCount} дорог • ${tCount} сосен`;
+    sceneCounts = { b: bCount, r: rCount, t: tCount };
+    sceneStatsEl.textContent = tr().statsFormat(bCount, rCount, tCount);
     loadingOverlay.classList.add('hidden');
   } catch (err) {
-    console.error('Ошибка загрузки данных города:', err);
-    loadingText.textContent = `Ошибка: ${err.message}. Запустите python3 fetch_osm.py`;
+    console.error('City data load error:', err);
+    loadingText.textContent = `${tr().loadingErrorPrefix}: ${err.message}. ${tr().loadingErrorHint}`;
   }
 }
 
@@ -963,7 +1294,7 @@ function animate(now) {
   if (fpsAccum >= 0.25) {
     const fps = Math.round(fpsFrames / fpsAccum);
     fpsValueEl.textContent = String(fps);
-    altValueEl.textContent = `${Math.round(camera.position.y)} м`;
+    altValueEl.textContent = `${Math.round(camera.position.y)} ${tr().unitMeter}`;
     updateAdaptiveQuality(fpsAccum, fps);
     fpsFrames = 0;
     fpsAccum = 0;
@@ -972,5 +1303,6 @@ function animate(now) {
 
 setQualityMode('auto');
 applyTimeOfDay('day');
+applyLanguage(currentLang);
 initCity();
 requestAnimationFrame(animate);

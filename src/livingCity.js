@@ -310,27 +310,53 @@ function buildLastochkaTrain(railways, sampler) {
     cars.push(car);
   }
 
-  // Start the train near Kalishche station so the user sees it right away when clicking "Калище"!
-  let trainDist = track.total * 0.5;
+  // Find exact arc-length position on track directly alongside Kalishche station platform (1131, 1335)
+  let kalishcheDist = track.total * 0.5;
+  let bestStationDist = Infinity;
   for (let i = 0; i < track.pts.length; i++) {
-    if (Math.hypot(track.pts[i][0] - 1125, track.pts[i][1] - 1325) < 90) {
-      trainDist = Math.max(carGap * numCars + 20, track.cum[i] - 90);
-      break;
+    const dToSt = Math.hypot(track.pts[i][0] - 1131, track.pts[i][1] - 1335);
+    if (dToSt < bestStationDist) {
+      bestStationDist = dToSt;
+      kalishcheDist = track.cum[i];
     }
   }
 
   let dir = 1;
   const speed = 22.0; // ~80 km/h smooth commuter speed
+  const minD = carGap * numCars + 15;
+  const maxD = track.total - minD;
+  let trainDist = THREE.MathUtils.clamp(kalishcheDist - 60, minD, maxD);
+
+  function syncCars() {
+    for (let i = 0; i < numCars; i++) {
+      const d = trainDist - dir * i * carGap;
+      const s = samplePolyline(track, d);
+      const wy = sampler.getLandElevation(s.x, s.z) + 0.42;
+      cars[i].position.set(s.x, wy, s.z);
+      cars[i].rotation.y = Math.atan2(s.dirX * dir, s.dirZ * dir);
+    }
+  }
+  syncCars();
 
   return {
     group,
     setTimeOfDay(tod) {
       winMat.emissiveIntensity = tod === 'night' ? 1.65 : tod === 'sunset' ? 0.75 : 0.0;
     },
+    /** Position the Lastochka so its nose glides right past Kalishche platform after `leadSeconds`. */
+    cueAtKalishche(leadSeconds = 2.5) {
+      const offset = speed * leadSeconds;
+      if (kalishcheDist - offset >= minD && kalishcheDist + 140 <= maxD) {
+        dir = 1;
+        trainDist = kalishcheDist - offset;
+      } else {
+        dir = -1;
+        trainDist = THREE.MathUtils.clamp(kalishcheDist + offset, minD, maxD);
+      }
+      syncCars();
+    },
     update(dt) {
       trainDist += dir * speed * dt;
-      const minD = carGap * numCars + 15;
-      const maxD = track.total - minD;
       if (trainDist > maxD) {
         trainDist = maxD;
         dir = -1;
@@ -338,14 +364,7 @@ function buildLastochkaTrain(railways, sampler) {
         trainDist = minD;
         dir = 1;
       }
-
-      for (let i = 0; i < numCars; i++) {
-        const d = trainDist - dir * i * carGap;
-        const s = samplePolyline(track, d);
-        const wy = sampler.getLandElevation(s.x, s.z) + 0.42;
-        cars[i].position.set(s.x, wy, s.z);
-        cars[i].rotation.y = Math.atan2(s.dirX * dir, s.dirZ * dir);
-      }
+      syncCars();
     },
   };
 }
@@ -504,6 +523,9 @@ export function buildLivingCity(scene, data, sampler) {
 
   return {
     group,
+    cueTrainAtKalishche(leadSeconds) {
+      if (train && train.cueAtKalishche) train.cueAtKalishche(leadSeconds);
+    },
     setTimeOfDay(tod) {
       if (traffic) traffic.setTimeOfDay(tod);
       if (train) train.setTimeOfDay(tod);

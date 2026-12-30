@@ -36,8 +36,8 @@ export const CAMERA_PRESETS = {
     lookAt: new THREE.Vector3(135, 14, -610),
   },
   kalishche: {
-    pos: new THREE.Vector3(1055, 22, 1378),
-    lookAt: new THREE.Vector3(1118, 6, 1325),
+    pos: new THREE.Vector3(1048, 34, 1392),
+    lookAt: new THREE.Vector3(1130, 8, 1325),
   },
   bridge: {
     pos: new THREE.Vector3(-794, 19, 980),
@@ -61,21 +61,7 @@ export const CAMERA_PRESETS = {
   },
 };
 
-const TOUR_SEQUENCE = [
-  'center',
-  'geroev',
-  'lenta',
-  'goi',
-  'cathedral',
-  'meria',
-  'skk',
-  'andersengrad',
-  'kotlovan',
-  'bridge',
-  'lighthouse',
-  'kalishche',
-  'laes',
-];
+const TOUR_STOPS = Object.keys(CAMERA_PRESETS);
 
 export const DEFAULT_CAMERA_POS = CAMERA_PRESETS.center.pos;
 export const DEFAULT_CAMERA_LOOK_AT = CAMERA_PRESETS.center.lookAt;
@@ -92,17 +78,23 @@ export class CameraController {
     this.onModeChange = callbacks.onModeChange || (() => {});
     this.onPointerLockChange = callbacks.onPointerLockChange || (() => {});
     this.onTourChange = callbacks.onTourChange || (() => {});
+    this.onPresetFocus = callbacks.onPresetFocus || (() => {});
     this.getGroundY = () => 0;
     const initialMode = callbacks.initialMode === 'orbit' ? 'orbit' : 'fly';
 
     this.mode = initialMode;
     this.keys = new Set();
+    this.touchMove = { forward: 0, strafe: 0, vertical: 0, boost: false };
+    this._touchLookPointerId = null;
+    this._touchLookPrev = { x: 0, y: 0 };
+    this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
     this.velocity = new THREE.Vector3();
 
-    // Smooth fly-to transition state
+    // Smooth fly-to transition & nearest-neighbor Auto-Tour state
     this.flight = null;
     this.tourActive = false;
-    this.tourIndex = 0;
+    this.tourVisited = new Set();
+    this.currentTourStop = null;
     this.tourHoldTimer = 0;
 
     this.flyControls = new PointerLockControls(camera, domElement);
@@ -177,10 +169,23 @@ export class CameraController {
 
     this._onBlur = () => {
       this.keys.clear();
+      this.setTouchMove(0, 0, 0, false);
+      this._touchLookPointerId = null;
     };
 
-    this._onCanvasClick = () => {
-      if (this.mode === 'fly' && !this.flyControls.isLocked) {
+    this._onCanvasPointerDown = (e) => {
+      if (this.mode !== 'fly') return;
+      if (e.pointerType === 'touch') {
+        if (this._touchLookPointerId === null) {
+          this._touchLookPointerId = e.pointerId;
+          this._touchLookPrev.x = e.clientX;
+          this._touchLookPrev.y = e.clientY;
+          this.stopTour();
+          this.flight = null;
+        }
+        return;
+      }
+      if (e.pointerType === 'mouse' && e.button === 0 && !this.flyControls.isLocked) {
         try {
           this.flyControls.lock();
         } catch {
@@ -189,16 +194,55 @@ export class CameraController {
       }
     };
 
+    this._onCanvasPointerMove = (e) => {
+      if (this.mode !== 'fly' || e.pointerId !== this._touchLookPointerId) return;
+      const dx = e.clientX - this._touchLookPrev.x;
+      const dy = e.clientY - this._touchLookPrev.y;
+      this._touchLookPrev.x = e.clientX;
+      this._touchLookPrev.y = e.clientY;
+
+      this._euler.setFromQuaternion(this.camera.quaternion);
+      this._euler.y -= dx * 0.0042;
+      this._euler.x = THREE.MathUtils.clamp(
+        this._euler.x - dy * 0.0036,
+        -Math.PI / 2 + 0.05,
+        Math.PI / 2 - 0.05,
+      );
+      this.camera.quaternion.setFromEuler(this._euler);
+    };
+
+    this._onCanvasPointerUp = (e) => {
+      if (e.pointerId === this._touchLookPointerId) {
+        this._touchLookPointerId = null;
+      }
+    };
+
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
-    this.domElement.addEventListener('click', this._onCanvasClick);
+    this.domElement.addEventListener('pointerdown', this._onCanvasPointerDown);
+    window.addEventListener('pointermove', this._onCanvasPointerMove);
+    window.addEventListener('pointerup', this._onCanvasPointerUp);
+    window.addEventListener('pointercancel', this._onCanvasPointerUp);
+  }
+
+  setTouchMove(forward = 0, strafe = 0, vertical = this.touchMove.vertical, boost = false) {
+    this.touchMove.forward = forward;
+    this.touchMove.strafe = strafe;
+    this.touchMove.vertical = vertical;
+    this.touchMove.boost = boost;
+    if (Math.abs(forward) > 0.05 || Math.abs(strafe) > 0.05 || Math.abs(vertical) > 0.05) {
+      this.stopTour();
+      this.flight = null;
+    }
   }
 
   setMode(newMode) {
     if (newMode !== 'fly' && newMode !== 'orbit') return;
     this.mode = newMode;
     this.keys.clear();
+    this.setTouchMove(0, 0, 0, false);
+    this._touchLookPointerId = null;
     this.velocity.set(0, 0, 0);
 
     if (newMode === 'orbit') {
@@ -239,6 +283,7 @@ export class CameraController {
 
   focusPreset(name, duration = 1.35) {
     const preset = CAMERA_PRESETS[name] || CAMERA_PRESETS.center;
+    this.onPresetFocus(name, duration, this.tourActive);
     this.flyTo(preset.pos, preset.lookAt, duration);
   }
 
@@ -292,12 +337,52 @@ export class CameraController {
     }
   }
 
+  _pickNearestUnvisitedStop() {
+    if (this.tourVisited.size >= TOUR_STOPS.length) {
+      this.tourVisited.clear();
+      if (this.currentTourStop) {
+        this.tourVisited.add(this.currentTourStop);
+      }
+    }
+
+    let bestKey = null;
+    let bestDist = Infinity;
+    for (const key of TOUR_STOPS) {
+      if (this.tourVisited.has(key)) continue;
+      const d = this.camera.position.distanceTo(CAMERA_PRESETS[key].pos);
+      if (d < bestDist) {
+        bestDist = d;
+        bestKey = key;
+      }
+    }
+    return bestKey || TOUR_STOPS[0];
+  }
+
+  _advanceTour() {
+    const nextKey = this._pickNearestUnvisitedStop();
+    this.currentTourStop = nextKey;
+    this.tourVisited.add(nextKey);
+    const dist = this.camera.position.distanceTo(CAMERA_PRESETS[nextKey].pos);
+    const duration = THREE.MathUtils.clamp(1.25 + dist / 1150, 1.35, 3.8);
+    this.focusPreset(nextKey, duration);
+  }
+
   startTour() {
     this.tourActive = true;
-    this.tourIndex = 0;
+    this.tourVisited.clear();
+    this.currentTourStop = null;
     this.tourHoldTimer = 0;
+
+    // If camera is already right at one of the presets, mark it visited so we glide straight to its nearest neighbor
+    for (const key of TOUR_STOPS) {
+      if (this.camera.position.distanceTo(CAMERA_PRESETS[key].pos) < 40) {
+        this.tourVisited.add(key);
+        this.currentTourStop = key;
+      }
+    }
+
     this.onTourChange(true);
-    this.focusPreset(TOUR_SEQUENCE[0], 2.2);
+    this._advanceTour();
   }
 
   stopTour() {
@@ -331,7 +416,8 @@ export class CameraController {
       if (rawT >= 1) {
         this.flight = null;
         if (this.tourActive) {
-          this.tourHoldTimer = 3.2; // pause briefly to admire each landmark
+          // Hold slightly longer at Kalishche so the whole 5-car Lastochka train glides past the platform!
+          this.tourHoldTimer = this.currentTourStop === 'kalishche' ? 5.0 : 3.2;
         }
       }
       return;
@@ -347,8 +433,7 @@ export class CameraController {
       this.camera.lookAt(this._currentLookAt);
 
       if (this.tourHoldTimer <= 0) {
-        this.tourIndex = (this.tourIndex + 1) % TOUR_SEQUENCE.length;
-        this.focusPreset(TOUR_SEQUENCE[this.tourIndex], 2.8);
+        this._advanceTour();
       }
       return;
     }
@@ -363,18 +448,23 @@ export class CameraController {
       return;
     }
 
-    const isBoost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const isBoost =
+      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchMove.boost;
     const speed = BASE_FLY_SPEED * (isBoost ? BOOST_MULTIPLIER : 1.0);
 
-    const forwardInput =
+    const keyForward =
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
       (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
-    const strafeInput =
+    const keyStrafe =
       (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
       (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
-    const verticalInput =
+    const keyVertical =
       (this.keys.has('Space') || this.keys.has('KeyE') ? 1 : 0) -
       (this.keys.has('ControlLeft') || this.keys.has('ControlRight') || this.keys.has('KeyQ') ? 1 : 0);
+
+    const forwardInput = THREE.MathUtils.clamp(keyForward + this.touchMove.forward, -1, 1);
+    const strafeInput = THREE.MathUtils.clamp(keyStrafe + this.touchMove.strafe, -1, 1);
+    const verticalInput = THREE.MathUtils.clamp(keyVertical + this.touchMove.vertical, -1, 1);
 
     this.camera.getWorldDirection(this._forward);
     this._forward.y = 0;
