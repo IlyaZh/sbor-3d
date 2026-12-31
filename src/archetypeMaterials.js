@@ -450,7 +450,7 @@ export function createArchetypeMaterials() {
  */
 export function classifyBuildingArchetype(b, index) {
   const type = (b.type || 'yes').toLowerCase();
-  const h = b.height || 15;
+  const h = b.height || 3.2;
   const mat = (b.material || '').toLowerCase();
 
   if (type === 'garage' || type === 'garages' || type === 'boathouse' || type === 'shed' || type === 'hut') {
@@ -462,7 +462,24 @@ export function classifyBuildingArchetype(b, index) {
   if (type === 'retail' || type === 'commercial' || type === 'office' || type === 'public' || type === 'school' || type === 'kindergarten' || type === 'hospital' || type === 'civic') {
     return 'retail';
   }
-  if (type === 'house' || type === 'detached' || type === 'cabin' || type === 'bungalow' || (type === 'yes' && h <= 8.5)) {
+  if (type === 'house' || type === 'detached' || type === 'cabin' || type === 'bungalow') {
+    return 'cottage';
+  }
+  if (type === 'yes' && h <= 8.5) {
+    // Distinguish small 1-story private houses/cottages from wide 1-story warehouses/shops
+    const pts = b.points || [];
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const px = pts[i][0], pz = pts[i][1];
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    const maxSpan = Math.max(maxX - minX, maxZ - minZ);
+    if (maxSpan > 22) {
+      return b.name ? 'retail' : 'industrial';
+    }
     return 'cottage';
   }
   if (h >= 29) {

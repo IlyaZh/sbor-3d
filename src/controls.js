@@ -36,8 +36,8 @@ export const CAMERA_PRESETS = {
     lookAt: new THREE.Vector3(-566, 10, -162),
   },
   civic: {
-    pos: new THREE.Vector3(325, 76, -770),
-    lookAt: new THREE.Vector3(135, 14, -610),
+    pos: new THREE.Vector3(136, 23.5, -553),
+    lookAt: new THREE.Vector3(192, 19.5, -578),
   },
   kalishche: {
     pos: new THREE.Vector3(1048, 34, 1392),
@@ -55,6 +55,10 @@ export const CAMERA_PRESETS = {
     pos: new THREE.Vector3(-2540, 86, -1160),
     lookAt: new THREE.Vector3(-2758, 52, -1385),
   },
+  mig_goi: {
+    pos: new THREE.Vector3(-4961.5, 14.8, -1514.2),
+    lookAt: new THREE.Vector3(-4946.5, 14.9, -1509.8),
+  },
   lenta: {
     pos: new THREE.Vector3(-1712, 26, -2082),
     lookAt: new THREE.Vector3(-1612, 10, -2128),
@@ -65,13 +69,14 @@ export const CAMERA_PRESETS = {
   },
 };
 
-// Keep macro Auto-Tour focused on the 9 primary curated landmarks
+// Keep macro Auto-Tour focused on the 10 primary curated landmarks
 const TOUR_STOPS = [
   'geroev',
   'andersengrad',
   'kotlovan',
   'cathedral',
   'meria',
+  'civic',
   'kalishche',
   'bridge',
   'goi',

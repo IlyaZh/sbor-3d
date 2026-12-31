@@ -551,8 +551,8 @@ function buildSearchAndInspectIndex(data) {
       addrRu,
       addrEn,
       rawType: b.type || 'yes',
-      height: Math.round(b.height || 15),
-      floors: Math.max(1, Math.round((b.height || 15) / 3)),
+      height: Math.round(b.height || 3.2),
+      floors: Math.max(1, Math.round((b.height || 3.2) / 3)),
       cx,
       cz,
       minX,
@@ -568,20 +568,35 @@ function buildSearchAndInspectIndex(data) {
     }
   }
 
-  // Add Mom & Archie at пр. Героев, 29 to search so the family can fly straight to them via address/name search!
-  searchIndex.unshift({
-    nameRu: 'Мама и Арчи ❤️',
-    nameEn: 'Mom & Archie ❤️',
-    addrRu: 'проспект Героев, 29',
-    addrEn: '29 Geroev Ave',
-    rawType: 'apartments',
-    height: 2,
-    floors: 1,
-    cx: -445.1,
-    cz: -1115.1,
-    presetKey: 'mom_archie',
-    searchKey: 'мама и арчи mom archie проспект героев 29 geroev 29',
-  });
+  // Add Mom & Archie at пр. Героев, 29 and MiG on GOI Optical Track to search!
+  searchIndex.unshift(
+    {
+      nameRu: 'Мама и Арчи ❤️',
+      nameEn: 'Mom & Archie ❤️',
+      addrRu: 'проспект Героев, 29',
+      addrEn: '29 Geroev Ave',
+      rawType: 'apartments',
+      height: 2,
+      floors: 1,
+      cx: -445.1,
+      cz: -1115.1,
+      presetKey: 'mom_archie',
+      searchKey: 'мама и арчи mom archie проспект героев 29 geroev 29',
+    },
+    {
+      nameRu: 'МиГ на оптической трассе ГОИ',
+      nameEn: 'MiG Jet on GOI Optical Track',
+      addrRu: 'Устинский мыс, НИИ ОЭП',
+      addrEn: 'Ustinsky Cape, NII OEP',
+      rawType: 'industrial',
+      height: 8,
+      floors: 2,
+      cx: -4948.0,
+      cz: -1510.0,
+      presetKey: 'mig_goi',
+      searchKey: 'миг самолет истребитель оптическая трасса нии оэп гои мыс mig jet aircraft optical track',
+    },
+  );
 }
 
 function showBuildingInfo(rec, refPos = camera.position) {

@@ -3001,148 +3001,393 @@ function buildDkStroitelAndFountain(b, sampler, emissiveMaterials) {
 
   group.add(front);
 
-  // 4. ICONIC CASCADING NIGHT-ILLUMINATED FOUNTAIN in the pine grove opposite DK Stroitel (Photo 3!)
-  const ftnX = 159.5;
+  // 4. RECONSTRUCTED ARCHITECTURAL FOUNTAIN in the pine grove opposite DK Stroitel (2023 M4 design + Photo 3!)
+  // Built directly on the real L-shaped OSM fountain polygon with flush dark-granite coping,
+  // shallow mirror-smooth stepped water sheets, continuous curved white LED tubes, historic Baltic granite boulders,
+  // and multi-layered textured foaming spray plumes glowing emerald-green & gold at night!
+  const ftnX = 158.4;
   const ftnZ = -560.5;
   const ftnY = sampler.getLandElevation(ftnX, ftnZ);
+
   const fountain = new THREE.Group();
-  fountain.position.set(ftnX, ftnY + 0.25, ftnZ);
-  fountain.rotation.y = faceAngle;
+  fountain.position.set(ftnX, ftnY, ftnZ);
 
-  // Paved granite park plaza covering the raw rectangular OSM pond polygon underneath the S-curved cascade!
-  const ftnPlazaMat = new THREE.MeshStandardMaterial({ color: 0x7b8086, roughness: 0.88 });
-  const ftnPlaza = new THREE.Mesh(new THREE.BoxGeometry(28.5, 0.22, 28.0), ftnPlazaMat);
-  ftnPlaza.position.set(0, 0.02, 0.5);
-  ftnPlaza.receiveShadow = true;
-  fountain.add(ftnPlaza);
+  // Exact L-shaped OSM basin vertices converted to local (dx, dz) around (ftnX, ftnZ)
+  const basinWorldPts = [
+    [146.39, -570.74],
+    [148.53, -546.79],
+    [170.14, -550.63],
+    [169.08, -560.69],
+    [158.59, -560.69],
+    [157.86, -573.79],
+  ];
+  const toShapeXY = (wx, wz) => [wx - ftnX, -(wz - ftnZ)];
 
-  // Sinuous S-curved stepped cascade terraces with glowing white underwater LED border strips!
-  const poolBasinMat = new THREE.MeshStandardMaterial({ color: 0x3b6e75, roughness: 0.22, metalness: 0.25 });
-  const poolWaterMat = new THREE.MeshStandardMaterial({
-    color: 0x5aaab4,
-    emissive: new THREE.Color(0x2a6670),
-    emissiveIntensity: 0.08,
-    roughness: 0.14,
-    metalness: 0.3,
+  // Low paved granite promenade apron around the L-shaped fountain (cleanly masks terrain canvas water)
+  const apronPts = [
+    [144.4, -572.6],
+    [146.6, -544.8],
+    [172.1, -548.8],
+    [171.0, -562.5],
+    [160.3, -562.5],
+    [159.6, -575.6],
+  ];
+  const apronShape = new THREE.Shape();
+  apronPts.forEach(([wx, wz], idx) => {
+    const [sx, sy] = toShapeXY(wx, wz);
+    if (idx === 0) apronShape.moveTo(sx, sy);
+    else apronShape.lineTo(sx, sy);
   });
-  emissiveMaterials.push({ mat: poolWaterMat, sunset: 0.55, night: 1.15 });
+  apronShape.closePath();
+  const apronGeom = new THREE.ExtrudeGeometry(apronShape, { depth: 0.14, bevelEnabled: false });
+  apronGeom.rotateX(-Math.PI / 2);
+  const ftnPlazaMat = new THREE.MeshStandardMaterial({ color: 0x676d74, roughness: 0.86 });
+  const apronMesh = new THREE.Mesh(apronGeom, ftnPlazaMat);
+  apronMesh.position.y = 0.02;
+  apronMesh.receiveShadow = true;
+  fountain.add(apronMesh);
+
+  // Flush dark Karelian-granite L-shaped coping rim (low 0.28m architectural curb, 0.55m thick)
+  const rimOuterPts = [
+    [145.82, -571.25],
+    [148.02, -546.22],
+    [170.72, -550.12],
+    [169.62, -561.24],
+    [159.14, -561.24],
+    [158.42, -574.36],
+  ];
+  const rimShape = new THREE.Shape();
+  rimOuterPts.forEach(([wx, wz], idx) => {
+    const [sx, sy] = toShapeXY(wx, wz);
+    if (idx === 0) rimShape.moveTo(sx, sy);
+    else rimShape.lineTo(sx, sy);
+  });
+  rimShape.closePath();
+
+  const basinHole = new THREE.Path();
+  basinWorldPts.forEach(([wx, wz], idx) => {
+    const [sx, sy] = toShapeXY(wx, wz);
+    if (idx === 0) basinHole.moveTo(sx, sy);
+    else basinHole.lineTo(sx, sy);
+  });
+  basinHole.closePath();
+  rimShape.holes.push(basinHole);
+
+  const rimGraniteMat = new THREE.MeshStandardMaterial({
+    color: 0x24282e,
+    roughness: 0.34,
+    metalness: 0.18,
+  });
+  const rimGeom = new THREE.ExtrudeGeometry(rimShape, {
+    depth: 0.28,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.02,
+    bevelSegments: 1,
+  });
+  rimGeom.rotateX(-Math.PI / 2);
+  const rimMesh = new THREE.Mesh(rimGeom, rimGraniteMat);
+  rimMesh.position.y = 0.12;
+  rimMesh.castShadow = true;
+  rimMesh.receiveShadow = true;
+  fountain.add(rimMesh);
+
+  // Dark slate basin floor + calm glossy turquoise-slate reflective water filling the L-shaped pool
+  const basinInnerShape = new THREE.Shape();
+  basinWorldPts.forEach(([wx, wz], idx) => {
+    const [sx, sy] = toShapeXY(wx, wz);
+    if (idx === 0) basinInnerShape.moveTo(sx, sy);
+    else basinInnerShape.lineTo(sx, sy);
+  });
+  basinInnerShape.closePath();
+
+  const waterBaseGeom = new THREE.ShapeGeometry(basinInnerShape);
+  waterBaseGeom.rotateX(-Math.PI / 2);
+  const poolDeepWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x1f4f58,
+    emissive: new THREE.Color(0x10353d),
+    emissiveIntensity: 0.12,
+    roughness: 0.09,
+    metalness: 0.52,
+  });
+  emissiveMaterials.push({ mat: poolDeepWaterMat, sunset: 0.45, night: 0.95 });
+  const baseWaterMesh = new THREE.Mesh(waterBaseGeom, poolDeepWaterMat);
+  baseWaterMesh.position.y = 0.24;
+  baseWaterMesh.receiveShadow = true;
+  fountain.add(baseWaterMesh);
+
+  // 3 ultra-shallow, smooth curved stepped water sheets + continuous razor-thin white LED contour tubes!
+  const terraceWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x4ea3ae,
+    emissive: new THREE.Color(0x2d747e),
+    emissiveIntensity: 0.1,
+    roughness: 0.08,
+    metalness: 0.44,
+    transparent: true,
+    opacity: 0.88,
+  });
+  emissiveMaterials.push({ mat: terraceWaterMat, sunset: 0.55, night: 1.2 });
 
   const whiteLedMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fdff,
-    emissive: new THREE.Color(0xe6fbff),
-    emissiveIntensity: 0.25,
-    roughness: 0.2,
+    color: 0xffffff,
+    emissive: new THREE.Color(0xeafbff),
+    emissiveIntensity: 0.35,
+    roughness: 0.15,
   });
-  emissiveMaterials.push({ mat: whiteLedMat, sunset: 1.6, night: 3.4 });
+  emissiveMaterials.push({ mat: whiteLedMat, sunset: 1.8, night: 3.8 });
 
-  // Build 4 stepped S-curved cascade channels (26m long) flowing gently across the park square
-  const segs = 22;
-  const cascadeLen = 26.0;
-  for (let tier = 0; tier < 3; tier++) {
-    const tierW = 7.4 - tier * 1.9;
-    const tierH = 0.22 + tier * 0.14;
-    for (let s = 0; s < segs; s++) {
-      const t0 = s / segs - 0.5;
-      const t1 = (s + 1) / segs - 0.5;
-      const tm = (t0 + t1) * 0.5;
-      const xPos = tm * cascadeLen;
-      // Smooth S-curve matching the winding LED lines in Photo 3!
-      const zCurve0 = Math.sin(t0 * Math.PI * 1.65) * 3.4;
-      const zCurve1 = Math.sin(t1 * Math.PI * 1.65) * 3.4;
-      const zMid = (zCurve0 + zCurve1) * 0.5 + (tier - 1) * 1.05;
-      const segDx = (t1 - t0) * cascadeLen;
-      const segDz = zCurve1 - zCurve0;
-      const segL = Math.hypot(segDx, segDz) + 0.15;
-      const segYaw = -Math.atan2(segDz, segDx);
+  // Flowing S-curve step contours inside the western/northern basin (matching Photo 3 perspective!)
+  const stepCurves = [
+    {
+      y: 0.275,
+      westWall: [
+        [146.55, -570.5],
+        [148.45, -547.2],
+      ],
+      edge: [
+        [150.6, -547.5],
+        [151.9, -552.8],
+        [153.8, -558.4],
+        [153.2, -564.2],
+        [155.8, -571.8],
+      ],
+    },
+    {
+      y: 0.305,
+      westWall: [
+        [155.8, -571.8],
+        [150.6, -547.5],
+      ],
+      edge: [
+        [153.4, -548.0],
+        [154.5, -553.2],
+        [156.2, -558.6],
+        [155.7, -564.5],
+        [157.4, -572.6],
+      ],
+    },
+    {
+      y: 0.335,
+      westWall: null,
+      edge: [
+        [156.2, -548.5],
+        [156.8, -553.5],
+        [158.1, -558.8],
+        [157.7, -565.0],
+        [157.8, -573.1],
+      ],
+    },
+  ];
 
-      const waterSlab = new THREE.Mesh(
-        new THREE.BoxGeometry(segL, tierH, tierW),
-        tier === 0 ? poolBasinMat : poolWaterMat,
+  for (let ti = 0; ti < stepCurves.length; ti++) {
+    const sc = stepCurves[ti];
+    const curve3Pts = sc.edge.map(([wx, wz]) => new THREE.Vector3(wx - ftnX, sc.y + 0.008, wz - ftnZ));
+    const catmull = new THREE.CatmullRomCurve3(curve3Pts);
+
+    // Smooth continuous white LED strip along the submerged step edge (zero segmented boxes!)
+    const ledTube = new THREE.Mesh(new THREE.TubeGeometry(catmull, 48, 0.032, 6, false), whiteLedMat);
+    fountain.add(ledTube);
+
+    // Smooth shallow water terrace sheet behind each curved LED step
+    if (ti < 2) {
+      const nextCurve = new THREE.CatmullRomCurve3(
+        stepCurves[ti + 1].edge.map(([wx, wz]) => new THREE.Vector3(wx - ftnX, sc.y, wz - ftnZ)),
       );
-      waterSlab.position.set(xPos, tierH * 0.5, zMid);
-      waterSlab.rotation.y = segYaw;
-      waterSlab.receiveShadow = true;
-      fountain.add(waterSlab);
-
-      // Glowing crisp-white LED edge ribbons along both curved cascade steps!
-      for (const side of [-1, 1]) {
-        const led = new THREE.Mesh(new THREE.BoxGeometry(segL, 0.07, 0.13), whiteLedMat);
-        led.position.set(
-          xPos - Math.sin(segYaw) * side * (tierW * 0.5),
-          tierH + 0.03,
-          zMid + Math.cos(segYaw) * side * (tierW * 0.5),
-        );
-        led.rotation.y = segYaw;
-        fountain.add(led);
-      }
+      const ptsA = catmull.getPoints(32);
+      const ptsB = nextCurve.getPoints(32).reverse();
+      const sheetShape = new THREE.Shape();
+      ptsA.forEach((p, idx) => {
+        if (idx === 0) sheetShape.moveTo(p.x, -p.z);
+        else sheetShape.lineTo(p.x, -p.z);
+      });
+      ptsB.forEach((p) => sheetShape.lineTo(p.x, -p.z));
+      sheetShape.closePath();
+      const sheetGeom = new THREE.ShapeGeometry(sheetShape);
+      sheetGeom.rotateX(-Math.PI / 2);
+      const sheetMesh = new THREE.Mesh(sheetGeom, terraceWaterMat);
+      sheetMesh.position.y = sc.y;
+      fountain.add(sheetMesh);
     }
   }
 
-  // 4 Tall Foaming Vertical Fountain Water Jets (emerald-green & warm gold at night, sparkling white-cyan by day!)
-  const jetDayColor = new THREE.Color(0xdcf6ff);
-  const jetNightColor = new THREE.Color(0x16f25a);
-  const jetMat = new THREE.MeshStandardMaterial({
-    color: jetDayColor.clone(),
-    emissive: new THREE.Color(0x0ee84e),
-    emissiveIntensity: 0.12,
-    transparent: true,
-    opacity: 0.84,
-    roughness: 0.22,
+  // Subtle recessed warm underwater perimeter wall LEDs along the inner granite curb (seen in Photo 3!)
+  const warmSpotMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3c4,
+    emissive: new THREE.Color(0xffd26a),
+    emissiveIntensity: 0.25,
   });
-  const goldSpotMat = new THREE.MeshStandardMaterial({
-    color: 0xfff0a8,
-    emissive: new THREE.Color(0xffc938),
-    emissiveIntensity: 0.2,
-  });
-  emissiveMaterials.push({ mat: goldSpotMat, sunset: 1.8, night: 3.8 });
+  emissiveMaterials.push({ mat: warmSpotMat, sunset: 1.7, night: 3.5 });
+  for (let i = 0; i < 8; i++) {
+    const t = (i + 0.5) / 8;
+    const wx = 146.7 + (157.6 - 146.7) * t;
+    const wz = -570.6 + (-573.4 - -570.6) * t;
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 6), warmSpotMat);
+    dot.position.set(wx - ftnX, 0.28, wz - ftnZ);
+    fountain.add(dot);
+  }
 
-  const emeraldLight = new THREE.PointLight(0x22ff66, 0, 48, 1.6);
-  emeraldLight.position.set(4.5, 3.5, 3.8);
+  // Preserved historic natural Baltic granite boulders in the right (southern) wing of the fountain!
+  const wetBoulderMat = new THREE.MeshStandardMaterial({
+    color: 0x4b4744,
+    roughness: 0.42,
+    metalness: 0.14,
+  });
+  const boulderSpecs = [
+    [161.2, -554.4, 0.95, 1.25, 0.72, 1.05, 0.4],
+    [163.0, -553.2, 1.15, 1.35, 0.78, 1.1, 1.2],
+    [164.8, -554.8, 0.82, 1.15, 0.68, 0.95, 2.1],
+    [159.6, -553.1, 0.68, 1.2, 0.62, 1.0, 0.8],
+    [162.4, -555.6, 0.74, 1.1, 0.66, 1.15, 1.7],
+    [166.1, -553.6, 0.62, 1.2, 0.6, 0.9, 2.6],
+  ];
+  for (const [bx, bz, r, sx, sy, sz, rot] of boulderSpecs) {
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), wetBoulderMat);
+    rock.scale.set(sx, sy, sz);
+    rock.rotation.set(rot * 0.2, rot, rot * 0.15);
+    rock.position.set(bx - ftnX, 0.18 + r * sy * 0.35, bz - ftnZ);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    fountain.add(rock);
+  }
+
+  // Procedural soft-feathered foaming water plume & surface splash textures (zero solid geometric cones!)
+  const plumeCanvas = document.createElement('canvas');
+  plumeCanvas.width = 128;
+  plumeCanvas.height = 256;
+  const pCtx = plumeCanvas.getContext('2d');
+  pCtx.clearRect(0, 0, 128, 256);
+
+  // Soft aerated mist aura
+  for (let i = 0; i < 46; i++) {
+    const seed1 = hashSeed(i, 31);
+    const seed2 = hashSeed(i, 67);
+    const xBase = 64 + (seed1 - 0.5) * 18;
+    const xTop = 64 + (seed1 - 0.5) * 68;
+    const yTop = 14 + seed2 * 76;
+    const alpha = 0.14 + hashSeed(i, 91) * 0.24;
+    const grad = pCtx.createLinearGradient(xBase, 252, xTop, yTop);
+    grad.addColorStop(0, `rgba(255,255,255,${(alpha * 1.45).toFixed(3)})`);
+    grad.addColorStop(0.55, `rgba(240,252,255,${alpha.toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    pCtx.strokeStyle = grad;
+    pCtx.lineWidth = 1.6 + hashSeed(i, 13) * 3.2;
+    pCtx.lineCap = 'round';
+    pCtx.beginPath();
+    pCtx.moveTo(xBase, 252);
+    pCtx.quadraticCurveTo((xBase + xTop) * 0.5 + (seed2 - 0.5) * 10, (252 + yTop) * 0.45, xTop, yTop);
+    pCtx.stroke();
+  }
+  // Falling outer droplet streaks
+  for (let d = 0; d < 95; d++) {
+    const dx = 64 + (hashSeed(d, 101) - 0.5) * 82;
+    const dy = 24 + hashSeed(d, 137) * 218;
+    const distNorm = Math.abs(dx - 64) / 46;
+    if (dy < 55 && distNorm > 0.65) continue;
+    const rDrop = 0.9 + hashSeed(d, 173) * 1.8;
+    const aDrop = Math.max(0.05, (1 - distNorm * 0.75) * 0.45);
+    pCtx.fillStyle = `rgba(255,255,255,${aDrop.toFixed(3)})`;
+    pCtx.beginPath();
+    pCtx.ellipse(dx, dy, rDrop, rDrop * 3.2, 0, 0, Math.PI * 2);
+    pCtx.fill();
+  }
+  const plumeTex = new THREE.CanvasTexture(plumeCanvas);
+  plumeTex.colorSpace = THREE.SRGBColorSpace;
+
+  const splashCanvas = document.createElement('canvas');
+  splashCanvas.width = 128;
+  splashCanvas.height = 128;
+  const sCtx = splashCanvas.getContext('2d');
+  const sGrad = sCtx.createRadialGradient(64, 64, 4, 64, 64, 60);
+  sGrad.addColorStop(0, 'rgba(255,255,255,0.85)');
+  sGrad.addColorStop(0.45, 'rgba(230,252,255,0.38)');
+  sGrad.addColorStop(0.8, 'rgba(210,248,255,0.14)');
+  sGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  sCtx.fillStyle = sGrad;
+  sCtx.fillRect(0, 0, 128, 128);
+  const splashTex = new THREE.CanvasTexture(splashCanvas);
+  splashTex.colorSpace = THREE.SRGBColorSpace;
+
+  const jetDayColor = new THREE.Color(0xeaf9ff);
+  const jetNightColor = new THREE.Color(0x22f564);
+  const jetMat = new THREE.MeshStandardMaterial({
+    map: plumeTex,
+    alphaMap: plumeTex,
+    color: jetDayColor.clone(),
+    emissive: new THREE.Color(0x14ea56),
+    emissiveMap: plumeTex,
+    emissiveIntensity: 0.14,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    roughness: 0.25,
+    side: THREE.DoubleSide,
+  });
+  const splashMat = new THREE.MeshStandardMaterial({
+    map: splashTex,
+    alphaMap: splashTex,
+    color: jetDayColor.clone(),
+    emissive: new THREE.Color(0x14ea56),
+    emissiveIntensity: 0.18,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    roughness: 0.2,
+  });
+
+  const emeraldLight = new THREE.PointLight(0x22ff66, 0, 42, 1.7);
+  emeraldLight.position.set(162.5 - ftnX, 3.2, -553.5 - ftnZ);
   fountain.add(emeraldLight);
 
   const jets = [];
   const jetSpecs = [
-    { x: 1.5, z: 3.6, h: 4.8, r: 0.42, phase: 0.0 },
-    { x: 4.2, z: 4.4, h: 5.7, r: 0.5, phase: 1.4 },
-    { x: 6.9, z: 3.9, h: 4.5, r: 0.44, phase: 2.7 },
-    { x: 9.3, z: 2.8, h: 5.3, r: 0.46, phase: 4.1 },
+    { wx: 158.6, wz: -552.4, h: 4.5, w: 1.55, phase: 0.0 },
+    { wx: 161.3, wz: -551.8, h: 5.1, w: 1.75, phase: 1.5 },
+    { wx: 163.9, wz: -552.6, h: 4.3, w: 1.6, phase: 2.9 },
+    { wx: 166.2, wz: -554.3, h: 4.8, w: 1.65, phase: 4.2 },
   ];
   for (const js of jetSpecs) {
+    const jx = js.wx - ftnX;
+    const jz = js.wz - ftnZ;
     const jetGroup = new THREE.Group();
-    jetGroup.position.set(js.x, 0.35, js.z);
+    jetGroup.position.set(jx, 0.25, jz);
 
-    // Inner foaming plume + outer cascading spray skirt
-    const core = new THREE.Mesh(new THREE.ConeGeometry(js.r * 0.65, js.h, 10), jetMat);
-    core.position.y = js.h * 0.5;
-    const spray = new THREE.Mesh(new THREE.ConeGeometry(js.r * 1.35, js.h * 0.78, 10), jetMat);
-    spray.position.y = js.h * 0.39;
-    jetGroup.add(core, spray);
+    // 3 crossed feathered spray planes (0, 60, 120 deg) -> lush volumetric water plume from every viewing angle!
+    for (let k = 0; k < 3; k++) {
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(js.w, js.h), jetMat);
+      plane.position.y = js.h * 0.48;
+      plane.rotation.y = (k * Math.PI) / 3 + js.phase * 0.2;
+      jetGroup.add(plane);
+    }
 
-    // Warm golden underwater spotlight ring at the base of each jet (seen glowing yellow-green in Photo 3!)
-    const spot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.14, 10), goldSpotMat);
-    spot.position.set(js.x, 0.38, js.z);
-    fountain.add(jetGroup, spot);
-    jets.push({ mesh: jetGroup, phase: js.phase });
+    // Frothy aerated water splash ring & warm-gold submerged nozzle LED at the base
+    const splash = new THREE.Mesh(new THREE.PlaneGeometry(js.w * 1.45, js.w * 1.45), splashMat);
+    splash.rotation.x = -Math.PI / 2;
+    splash.position.set(jx, 0.265, jz);
+
+    const nozzleLed = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), warmSpotMat);
+    nozzleLed.scale.set(1.3, 0.45, 1.3);
+    nozzleLed.position.set(jx, 0.255, jz);
+
+    fountain.add(jetGroup, splash, nozzleLed);
+    jets.push({ mesh: jetGroup, splash, phase: js.phase });
   }
 
-  // Tall ship-mast pines standing between the fountain and DK Stroitel (framing the view just like Photo 3!)
+  // Tall ship-mast pines standing in the park island between the fountain and DK Stroitel (framing Photo 3!)
   const trunkMat = new THREE.MeshLambertMaterial({ color: 0x7c5438 });
   const crownMat = new THREE.MeshLambertMaterial({ color: 0x396342 });
-  for (const [px, pz, s] of [
-    [-6.0, -7.5, 1.15],
-    [-1.5, -9.2, 1.28],
-    [3.8, -8.4, 1.08],
-    [9.5, -9.6, 1.22],
-    [-10.5, -6.2, 1.05],
+  for (const [wx, wz, s] of [
+    [168.5, -567.5, 1.15],
+    [172.0, -563.5, 1.28],
+    [173.5, -557.5, 1.1],
+    [175.0, -551.0, 1.22],
+    [165.0, -572.5, 1.06],
   ]) {
-    const wx = ftnX + Math.cos(faceAngle) * px + Math.sin(faceAngle) * pz;
-    const wz = ftnZ - Math.sin(faceAngle) * px + Math.cos(faceAngle) * pz;
     const wy = sampler.getLandElevation(wx, wz);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * s, 0.38 * s, 7.8 * s, 6), trunkMat);
-    trunk.position.set(wx, wy + 3.9 * s, wz);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * s, 0.38 * s, 8.2 * s, 6), trunkMat);
+    trunk.position.set(wx, wy + 4.1 * s, wz);
     trunk.castShadow = true;
     const crown = new THREE.Mesh(new THREE.ConeGeometry(2.5 * s, 6.4 * s, 7), crownMat);
-    crown.position.set(wx, wy + 9.6 * s, wz);
+    crown.position.set(wx, wy + 9.9 * s, wz);
     crown.castShadow = true;
     group.add(trunk, crown);
   }
@@ -3156,32 +3401,41 @@ function buildDkStroitelAndFountain(b, sampler, emissiveMaterials) {
       x: Math.round(ftnX),
       z: Math.round(ftnZ),
       kind: 'water',
-      yOffset: 9.5,
+      yOffset: 8.5,
       priority: 2,
     },
     setTimeOfDay(tod) {
       if (tod === 'night') {
         jetMat.color.copy(jetNightColor);
-        jetMat.emissiveIntensity = 1.65;
-        jetMat.opacity = 0.94;
-        emeraldLight.intensity = 75;
+        jetMat.emissiveIntensity = 1.85;
+        jetMat.opacity = 0.96;
+        splashMat.color.copy(jetNightColor);
+        splashMat.emissiveIntensity = 1.5;
+        emeraldLight.intensity = 65;
       } else if (tod === 'sunset') {
         jetMat.color.copy(jetNightColor);
-        jetMat.emissiveIntensity = 1.4;
-        jetMat.opacity = 0.88;
-        emeraldLight.intensity = 28;
+        jetMat.emissiveIntensity = 1.35;
+        jetMat.opacity = 0.92;
+        splashMat.color.copy(jetNightColor);
+        splashMat.emissiveIntensity = 1.1;
+        emeraldLight.intensity = 24;
       } else {
         jetMat.color.copy(jetDayColor);
-        jetMat.emissiveIntensity = 0.12;
-        jetMat.opacity = 0.82;
+        jetMat.emissiveIntensity = 0.14;
+        jetMat.opacity = 0.88;
+        splashMat.color.copy(jetDayColor);
+        splashMat.emissiveIntensity = 0.16;
         emeraldLight.intensity = 0;
       }
     },
     update(elapsed) {
       for (let i = 0; i < jets.length; i++) {
         const j = jets[i];
-        const pulse = 0.92 + Math.sin(elapsed * 4.2 + j.phase) * 0.09 + Math.cos(elapsed * 7.1 + j.phase) * 0.04;
-        j.mesh.scale.set(1 + (1 - pulse) * 0.3, pulse, 1 + (1 - pulse) * 0.3);
+        const pulse = 0.93 + Math.sin(elapsed * 4.4 + j.phase) * 0.07 + Math.cos(elapsed * 7.3 + j.phase) * 0.035;
+        j.mesh.scale.set(1 + (1 - pulse) * 0.25, pulse, 1 + (1 - pulse) * 0.25);
+        j.mesh.rotation.y = Math.sin(elapsed * 0.9 + j.phase) * 0.06;
+        const ripple = 0.94 + Math.sin(elapsed * 5.2 + j.phase) * 0.08;
+        j.splash.scale.set(ripple, ripple, 1);
       }
     },
   };
@@ -4667,6 +4921,409 @@ function buildUstinskyCapeBeacon(sampler, emissiveMaterials) {
   return group;
 }
 
+/**
+ * Weathered riveted silver-aluminum skin texture with olive anti-glare nose panel & faded white "41" stencil
+ * for the Soviet MiG-17 / MiG-19 optical-tracking target fuselage on Ustinsky Cape (Photos 1 & 2!).
+ */
+function createWeatheredMigSkinMaterial() {
+  const w = 512;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Weathered bare duralumin fuselage base
+  ctx.fillStyle = '#a1a7ac';
+  ctx.fillRect(0, 0, w, h);
+
+  // Panel sheets, oxidation streaks & rivet seams
+  for (let y = 0; y < h; y += 28) {
+    const sh = (hashSeed(y, 41) - 0.5) * 22;
+    ctx.fillStyle = `rgb(${158 + sh}, ${164 + sh}, ${168 + sh})`;
+    ctx.fillRect(0, y, w, 27);
+    ctx.fillStyle = 'rgba(42, 46, 50, 0.38)';
+    ctx.fillRect(0, y, w, 1.5);
+  }
+  for (let x = 0; x < w; x += 48) {
+    ctx.fillStyle = 'rgba(38, 42, 46, 0.32)';
+    ctx.fillRect(x, 0, 1.5, h);
+    // Dark rain/weathering stains along fuselage rings
+    ctx.fillStyle = 'rgba(55, 52, 45, 0.14)';
+    ctx.fillRect(x + 2, 0, 9, h);
+  }
+
+  // Faded olive-drab anti-glare dorsal nose strip (visible ahead of cockpit in Photo 2!)
+  ctx.fillStyle = 'rgba(104, 108, 78, 0.55)';
+  ctx.fillRect(190, 180, 130, 72);
+
+  // Faded white tactical бортовой номер "41" on both forward nose cheeks (Photo 2!)
+  ctx.save();
+  ctx.fillStyle = 'rgba(244, 247, 250, 0.82)';
+  ctx.strokeStyle = 'rgba(45, 52, 58, 0.55)';
+  ctx.lineWidth = 2.5;
+  ctx.font = '900 42px sans-serif';
+  ctx.textAlign = 'center';
+  for (const px of [128, 384]) {
+    ctx.strokeText('41', px, 214);
+    ctx.fillText('41', px, 214);
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.62,
+    metalness: 0.48,
+  });
+}
+
+/**
+ * Iconic Soviet MiG-17 / MiG-19 Jet Fighter Optical-Tracking Target on the Rotating Railway Carriage
+ * at the western cape end of the 2.6 km GOI (НИИ ОЭП) Optical Rail Track on Ustinsky Cape!
+ * Built directly from user's Photos 1 & 2:
+ * - Precision wide-gauge rusty steel optical test rails + sleepers laid along the straight 2.6 km forest clearing
+ * - Wide rusty I-beam rail bogie carriage + circular toothed slewing gear turntable + drive motor box
+ * - Inclined A-frame rusty steel truss cradle + upper side maintenance catwalks, pipe handrails & angled ladders
+ * - Weathered duralumin MiG fuselage: open round nose intake with central vertical splitter wall, "41" stencil,
+ *   framed bubble cockpit canopy, wing-root stubs, and tall swept-back vertical tail fin!
+ */
+function buildGoiMigOpticalTarget(sampler) {
+  const group = new THREE.Group();
+  group.name = 'GOIMigOpticalTarget';
+
+  // Exact OSM 2.6 km optical track endpoints: West (-4985.87, -1513.72) <-> East (-2399.1, -1260.72)
+  const wEndX = -4985.87;
+  const wEndZ = -1513.72;
+  const eEndX = -2399.1;
+  const eEndZ = -1260.72;
+  const trackDx = eEndX - wEndX;
+  const trackDz = eEndZ - wEndZ;
+  const trackLen = Math.hypot(trackDx, trackDz);
+  // Unit vector pointing WEST toward the cape tip (direction the MiG nose faces!)
+  const westX = -trackDx / trackLen; // -0.99525
+  const westZ = -trackDz / trackLen; // -0.09734
+  const rotY = Math.atan2(westX, westZ); // local +Z points West (nose); local -Z points East toward БУС «Вертикаль»!
+
+  const rustSteelMat = new THREE.MeshStandardMaterial({ color: 0x5c3828, roughness: 0.86, metalness: 0.35 });
+  const darkIronMat = new THREE.MeshStandardMaterial({ color: 0x2f2b29, roughness: 0.75, metalness: 0.48 });
+  const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x6c6862, roughness: 0.94 });
+  const woodPlankMat = new THREE.MeshStandardMaterial({ color: 0x635548, roughness: 0.92 });
+
+  // 1. Wide-gauge rusty steel optical test rails (3.6m gauge) + concrete sleepers along the western 460m of the clearing
+  const railSpanM = 460;
+  const railStep = 20;
+  const railSegCount = Math.floor(railSpanM / railStep);
+  const halfGauge = 1.8;
+  // Perpendicular vector across the track
+  const perpX = westZ;
+  const perpZ = -westX;
+
+  for (let s = 0; s < railSegCount; s++) {
+    const d0 = s * railStep;
+    const d1 = d0 + railStep;
+    const dm = (d0 + d1) * 0.5;
+    const x0 = wEndX - westX * d0;
+    const z0 = wEndZ - westZ * d0;
+    const x1 = wEndX - westX * d1;
+    const z1 = wEndZ - westZ * d1;
+    const xm = (x0 + x1) * 0.5;
+    const zm = (z0 + z1) * 0.5;
+    const y0 = sampler.getLandElevation(x0, z0);
+    const y1 = sampler.getLandElevation(x1, z1);
+    const ym = (y0 + y1) * 0.5;
+    const pitch = Math.atan2(y0 - y1, railStep);
+    const segLen = Math.hypot(railStep, y1 - y0) + 0.08;
+
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, segLen), rustSteelMat);
+      rail.position.set(xm + perpX * side * halfGauge, ym + 0.24, zm + perpZ * side * halfGauge);
+      rail.rotation.set(pitch, rotY, 0, 'YXZ');
+      group.add(rail);
+    }
+  }
+
+  // Sleepers around the MiG carriage zone (first 110m from western buffer stop, 1 InstancedMesh!)
+  const sleeperCount = 56;
+  const slGeom = new THREE.BoxGeometry(4.4, 0.14, 0.28);
+  const slInst = new THREE.InstancedMesh(slGeom, sleeperMat, sleeperCount);
+  const slDummy = new THREE.Object3D();
+  for (let i = 0; i < sleeperCount; i++) {
+    const distFromTip = 2.0 + i * 1.95;
+    const sx = wEndX - westX * distFromTip;
+    const sz = wEndZ - westZ * distFromTip;
+    const sy = sampler.getLandElevation(sx, sz);
+    slDummy.position.set(sx, sy + 0.11, sz);
+    slDummy.rotation.set(0, rotY, 0);
+    slDummy.updateMatrix();
+    slInst.setMatrixAt(i, slDummy.matrix);
+  }
+  slInst.instanceMatrix.needsUpdate = true;
+  group.add(slInst);
+
+  // Rusty steel rail buffer stop at the western tip of the optical track
+  const bufY = sampler.getLandElevation(wEndX - westX * 2.5, wEndZ - westZ * 2.5);
+  const bufStop = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.85, 0.35), rustSteelMat);
+  bufStop.position.set(wEndX - westX * 2.5, bufY + 0.55, wEndZ - westZ * 2.5);
+  bufStop.rotation.y = rotY;
+  group.add(bufStop);
+
+  // 2. Mobile Optical Target Carriage positioned 38m from the western cape tip (-4948.05, -1510.02)
+  const standDist = 38.0;
+  const mx = wEndX - westX * standDist;
+  const mz = wEndZ - westZ * standDist;
+  const my = sampler.getLandElevation(mx, mz);
+
+  const stand = new THREE.Group();
+  stand.position.set(mx, my + 0.22, mz);
+  stand.rotation.y = rotY;
+
+  // Lower wide rusty I-beam railway platform carriage (4.9m wide x 5.8m long, Photo 1 & 2!)
+  const bogieFrame = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.44, 5.8), rustSteelMat);
+  bogieFrame.position.y = 0.52;
+  bogieFrame.castShadow = true;
+  bogieFrame.receiveShadow = true;
+  stand.add(bogieFrame);
+
+  // Flanged steel rail wheels under the 4 corners of the carriage
+  for (const sx of [-halfGauge, halfGauge]) {
+    for (const sz of [-2.1, 2.1]) {
+      const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.18, 12), darkIronMat);
+      wh.rotation.z = Math.PI / 2;
+      wh.position.set(sx, 0.28, sz);
+      stand.add(wh);
+    }
+  }
+
+  // Circular toothed slewing gear turntable + conical central pivot & electric drive motor box (Photo 2!)
+  const gearBase = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.65, 0.26, 20), darkIronMat);
+  gearBase.position.y = 0.87;
+  const gearTeeth = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.48, 0.18, 28), rustSteelMat);
+  gearTeeth.position.y = 1.08;
+  const turntableBeam = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.28, 3.6), rustSteelMat);
+  turntableBeam.position.y = 1.28;
+  const centerCone = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.58, 1.15, 12), rustSteelMat);
+  centerCone.position.set(0, 1.95, -0.1);
+  const driveMotor = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.52, 1.15), darkIronMat);
+  driveMotor.position.set(0.55, 1.68, 0.55);
+  stand.add(gearBase, gearTeeth, turntableBeam, centerCone, driveMotor);
+
+  // Inclined rusty steel A-frame box-girder struts supporting the upper aircraft cradle (Photos 1 & 2!)
+  const catwalkY = 3.05;
+  const addStrut = (p1, p2, thickness = 0.16, mat = rustSteelMat) => {
+    const v1 = new THREE.Vector3(...p1);
+    const v2 = new THREE.Vector3(...p2);
+    const len = v1.distanceTo(v2);
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(thickness, len, thickness), mat);
+    strut.position.copy(v1).add(v2).multiplyScalar(0.5);
+    strut.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
+    strut.castShadow = true;
+    stand.add(strut);
+  };
+
+  for (const side of [-1, 1]) {
+    // Front & rear main inclined truss legs
+    addStrut([side * 1.15, 1.35, 1.55], [side * 1.42, catwalkY, 2.35], 0.17);
+    addStrut([side * 1.15, 1.35, -1.55], [side * 1.42, catwalkY, -2.35], 0.17);
+    // Inner V-bracing struts
+    addStrut([side * 0.45, 1.38, 0.0], [side * 1.35, catwalkY, 1.45], 0.13);
+    addStrut([side * 0.45, 1.38, 0.0], [side * 1.35, catwalkY, -1.45], 0.13);
+    // Longitudinal upper steel I-beam girders under the catwalks
+    const topGirder = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 6.4), rustSteelMat);
+    topGirder.position.set(side * 1.42, catwalkY - 0.08, -0.15);
+    topGirder.castShadow = true;
+    stand.add(topGirder);
+
+    // Side maintenance catwalk plank decks alongside the fuselage
+    const catwalk = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.09, 6.3), woodPlankMat);
+    catwalk.position.set(side * 1.36, catwalkY + 0.06, -0.15);
+    catwalk.castShadow = true;
+    stand.add(catwalk);
+
+    // Thin dark-iron pipe safety handrails along outer edge of both catwalks (Photos 1 & 2!)
+    const railX = side * 1.78;
+    for (const ry of [catwalkY + 0.54, catwalkY + 0.98]) {
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 6.3), darkIronMat);
+      hBar.position.set(railX, ry, -0.15);
+      stand.add(hBar);
+    }
+    for (let pz = -3.2; pz <= 2.95; pz += 1.02) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.96, 0.045), darkIronMat);
+      post.position.set(railX, catwalkY + 0.52, pz);
+      stand.add(post);
+    }
+
+    // Angled steel access ladders descending from both left & right catwalks (exact silhouette of Photos 1 & 2!)
+    const ladTop = [side * 1.82, catwalkY + 0.1, 0.35];
+    const ladBot = [side * 2.38, 0.65, 0.55];
+    addStrut([ladTop[0], ladTop[1], ladTop[2] - 0.24], [ladBot[0], ladBot[1], ladBot[2] - 0.24], 0.055, darkIronMat);
+    addStrut([ladTop[0], ladTop[1], ladTop[2] + 0.24], [ladBot[0], ladBot[1], ladBot[2] + 0.24], 0.055, darkIronMat);
+    for (let r = 1; r <= 7; r++) {
+      const f = r / 8;
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.48), darkIronMat);
+      rung.position.set(
+        ladBot[0] + (ladTop[0] - ladBot[0]) * f,
+        ladBot[1] + (ladTop[1] - ladBot[1]) * f,
+        ladBot[2] + (ladTop[2] - ladBot[2]) * f,
+      );
+      stand.add(rung);
+    }
+  }
+
+  // Crossbeams + curved steel fuselage U-cradle straps holding the MiG belly
+  for (const cz of [-2.2, 0.0, 2.1]) {
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.2, 0.2), rustSteelMat);
+    cross.position.set(0, catwalkY - 0.06, cz);
+    stand.add(cross);
+  }
+
+  // 3. Weathered Silver-Aluminum MiG-17 / MiG-19 Jet Fighter Fuselage (centered at y = 3.88m)
+  const mig = new THREE.Group();
+  mig.position.set(0, catwalkY + 0.84, -0.15);
+
+  const migSkinMat = createWeatheredMigSkinMaterial();
+  const intakeDarkMat = new THREE.MeshStandardMaterial({ color: 0x121518, roughness: 0.92 });
+  const intakeInnerMat = new THREE.MeshStandardMaterial({ color: 0xbec4c8, roughness: 0.55, metalness: 0.3 });
+  const canopyFrameMat = new THREE.MeshStandardMaterial({ color: 0x7c8379, roughness: 0.5, metalness: 0.4 });
+  const canopyGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x586873,
+    roughness: 0.22,
+    metalness: 0.45,
+    transparent: true,
+    opacity: 0.78,
+  });
+
+  // Lathe profile rotated onto local Z axis: rear exhaust at z = -5.4, circular nose intake at z = +4.55!
+  // LatheGeometry revolves around +Y, so rotating +90 deg around X maps Lathe +Y -> local +Z (nose)!
+  const fuseProfile = [
+    new THREE.Vector2(0.46, -5.35),
+    new THREE.Vector2(0.56, -4.1),
+    new THREE.Vector2(0.68, -2.2),
+    new THREE.Vector2(0.75, -0.2),
+    new THREE.Vector2(0.74, 1.65),
+    new THREE.Vector2(0.70, 3.05),
+    new THREE.Vector2(0.61, 4.15),
+    new THREE.Vector2(0.52, 4.55), // rounded silver nose intake lip!
+    new THREE.Vector2(0.44, 4.52), // intake lip inner turn
+  ];
+  const fuseGeom = new THREE.LatheGeometry(fuseProfile, 24);
+  fuseGeom.rotateX(Math.PI / 2);
+  const fuseMesh = new THREE.Mesh(fuseGeom, migSkinMat);
+  fuseMesh.castShadow = true;
+  fuseMesh.receiveShadow = true;
+  mig.add(fuseMesh);
+
+  // Deep dark circular nose air-intake cavity + signature central vertical bifurcated air-intake splitter wall (Photo 1!)
+  const intakeCavity = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 1.5, 20), intakeDarkMat);
+  intakeCavity.rotation.x = Math.PI / 2;
+  intakeCavity.position.z = 3.82;
+  const splitterWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 0.95), intakeInnerMat);
+  splitterWall.position.set(0, 0, 4.02);
+  const noseSensorBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.45), intakeDarkMat);
+  noseSensorBox.position.set(0, 0.05, 4.22);
+  mig.add(intakeCavity, splitterWall, noseSensorBox);
+
+  // Lower nose cannon blister fairings on left & right cheeks (visible in Photo 2!)
+  for (const side of [-1, 1]) {
+    const blister = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.85, 8), migSkinMat);
+    blister.rotation.x = Math.PI / 2;
+    blister.position.set(side * 0.56, -0.16, 3.72);
+    mig.add(blister);
+  }
+
+  // Steel holding straps clamping the forward fuselage onto the test frame (Photo 2!)
+  for (const sz of [-1.8, 2.15]) {
+    const strap = new THREE.Mesh(
+      new THREE.TorusGeometry(0.76, 0.035, 6, 20, Math.PI * 1.35),
+      darkIronMat,
+    );
+    strap.rotation.z = -Math.PI * 0.175;
+    strap.position.z = sz;
+    mig.add(strap);
+  }
+
+  // Iconic framed MiG bubble cockpit canopy + dorsal spine fairing (Photos 1 & 2!)
+  const canopy = new THREE.Group();
+  canopy.position.set(0, 0.66, 2.05);
+
+  const glassBubble = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), canopyGlassMat);
+  glassBubble.scale.set(0.88, 0.78, 2.25);
+  canopy.add(glassBubble);
+
+  // Heavy cast-metal windshield arch & sliding canopy frame ribs
+  for (const fz of [-0.32, 0.18, 0.56]) {
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.032, 6, 14, Math.PI), canopyFrameMat);
+    bow.position.set(0, -0.04, fz);
+    canopy.add(bow);
+  }
+  const dorsalSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 4.6, 10), migSkinMat);
+  dorsalSpine.rotation.x = Math.PI / 2;
+  dorsalSpine.position.set(0, 0.62, -0.85);
+  mig.add(canopy, dorsalSpine);
+
+  // Wing-root stubs where the swept wings were unbolted for railway-clearing clearance
+  for (const side of [-1, 1]) {
+    const rootStub = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 2.45), migSkinMat);
+    rootStub.position.set(side * 0.82, -0.08, 0.15);
+    rootStub.castShadow = true;
+    mig.add(rootStub);
+  }
+
+  // Tall signature swept-back MiG vertical tail fin & rudder (~55 deg sweep, towering in Photos 1 & 2!)
+  const finShape = new THREE.Shape();
+  finShape.moveTo(-2.55, 0.55); // dorsal fin fillet start
+  finShape.lineTo(-3.35, 0.65); // main leading-edge root
+  finShape.lineTo(-5.45, 2.78); // swept-back fin tip leading corner
+  finShape.lineTo(-6.05, 2.72); // fin tip trailing corner
+  finShape.lineTo(-5.32, 0.52); // rudder trailing root
+  finShape.closePath();
+
+  const finGeom = new THREE.ExtrudeGeometry(finShape, {
+    depth: 0.12,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.02,
+    bevelSegments: 1,
+  });
+  finGeom.translate(0, 0, -0.06);
+  // Rotate from XY plane into YZ plane (so X in shape -> local Z along fuselage!)
+  finGeom.rotateY(-Math.PI / 2);
+  const finMesh = new THREE.Mesh(finGeom, migSkinMat);
+  finMesh.castShadow = true;
+  finMesh.receiveShadow = true;
+  mig.add(finMesh);
+
+  // Short horizontal tailplane root stubs & dark jet exhaust nozzle ring
+  for (const side of [-1, 1]) {
+    const hStab = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.09, 0.85), migSkinMat);
+    hStab.position.set(side * 0.65, 0.35, -4.75);
+    hStab.rotation.y = -side * 0.42;
+    mig.add(hStab);
+  }
+  const exhaustHole = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.6, 16), intakeDarkMat);
+  exhaustHole.rotation.x = Math.PI / 2;
+  exhaustHole.position.z = -5.12;
+  mig.add(exhaustHole);
+
+  stand.add(mig);
+  group.add(stand);
+
+  return {
+    group,
+    label: {
+      text: 'МиГ на оптической трассе',
+      x: Math.round(mx * 10) / 10,
+      z: Math.round(mz * 10) / 10,
+      kind: 'landmark',
+      yOffset: 7.4,
+      priority: 2,
+    },
+  };
+}
+
 export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
   const group = new THREE.Group();
   group.name = 'DetailedLandmarks';
@@ -4840,6 +5497,11 @@ export function buildDetailedLandmarks(allBuildings, platforms, sampler) {
     group.add(buildGoiVertikalTower(b, sampler, emissiveMaterials));
   }
   group.add(buildUstinskyCapeBeacon(sampler, emissiveMaterials));
+
+  // Soviet MiG-17/19 Jet Target on the rotating rail carriage at the western tip of the 2.6 km GOI Optical Track!
+  const goiMigTarget = buildGoiMigOpticalTarget(sampler);
+  group.add(goiMigTarget.group);
+  extraLabels.push(goiMigTarget.label);
 
   // 7. Iconic White Suspension Pedestrian Bridge over the Kovashi River to City Beach!
   const suspensionBridge = buildKovashiSuspensionBridge(sampler, emissiveMaterials);

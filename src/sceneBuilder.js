@@ -586,7 +586,7 @@ function buildBuildingsGroup(buildings, sampler) {
 
     const baseY = sampler.getLandElevation(cx, cz);
     const foundationY = Math.min(baseY, minElev) - 3.5;
-    const height = Math.max(2.6, Number(b.height) || 15.0);
+    const height = Math.max(2.6, Number(b.height) || 3.2);
     const topY = baseY + height;
     const { wallColor, roofColor } = resolveArchetypeColors(b, archetype, idx);
 
@@ -1076,7 +1076,8 @@ function buildExclusionGrid(buildings, roads) {
   for (const r of roads) {
     const pts = r.points;
     if (!pts || pts.length < 2) continue;
-    const clearance = (r.width || 6.0) * 0.5 + 4.5;
+    const isGoiOpticalTrack = pts[0][0] < -4900 && pts[pts.length - 1][0] > -2450;
+    const clearance = isGoiOpticalTrack ? 17.5 : (r.width || 6.0) * 0.5 + 4.5;
     const clearanceSq = clearance * clearance;
     for (let i = 0; i < pts.length - 1; i++) {
       const ax = pts[i][0];

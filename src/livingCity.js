@@ -504,7 +504,201 @@ function buildBayBoatsAndGulls() {
 }
 
 /**
- * Create the complete Living City system (Traffic + Lastochka train + Sailboats + Seagulls).
+ * Build animated 3D City Traffic Lights (светофоры) from real OpenStreetMap highway=traffic_signals nodes!
+ * Places cantilever poles cleanly on road shoulders and cycles Red / Red+Yellow / Green / Blinking Green / Yellow.
+ */
+function buildTrafficSignals(signalCoords, roads, sampler) {
+  if (!signalCoords || signalCoords.length === 0) return null;
+
+  const roadClasses = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassified']);
+  const roadSegs = [];
+  for (const r of roads || []) {
+    if (!roadClasses.has(r.type) || !r.points || r.points.length < 2) continue;
+    const w = r.width || 7.0;
+    for (let i = 0; i < r.points.length - 1; i++) {
+      const a = r.points[i];
+      const b = r.points[i + 1];
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const lenSq = dx * dx + dz * dz;
+      if (lenSq < 4) continue;
+      roadSegs.push({ ax: a[0], az: a[1], dx, dz, lenSq, len: Math.sqrt(lenSq), w });
+    }
+  }
+
+  const placements = [];
+  for (let idx = 0; idx < signalCoords.length; idx++) {
+    const [sx, sz] = signalCoords[idx];
+    let best = null;
+    let bestDistSq = 36 * 36;
+
+    for (let j = 0; j < roadSegs.length; j++) {
+      const seg = roadSegs[j];
+      // Quick bbox reject
+      if (Math.abs(sx - seg.ax) > seg.len + 38 && Math.abs(sz - seg.az) > seg.len + 38) continue;
+      const t = Math.max(0, Math.min(1, ((sx - seg.ax) * seg.dx + (sz - seg.az) * seg.dz) / seg.lenSq));
+      const px = seg.ax + seg.dx * t;
+      const pz = seg.az + seg.dz * t;
+      const dSq = (sx - px) ** 2 + (sz - pz) ** 2;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = { seg, px, pz };
+      }
+    }
+
+    let poleX = sx;
+    let poleZ = sz;
+    let yaw = (idx % 4) * (Math.PI * 0.5);
+    let phaseGroup = idx % 2;
+
+    if (best) {
+      const tx = best.seg.dx / best.seg.len;
+      const tz = best.seg.dz / best.seg.len;
+      // Right-hand shoulder normal (-tz, tx)
+      const sideSign = idx % 2 === 0 ? 1 : -1;
+      const nx = -tz * sideSign;
+      const nz = tx * sideSign;
+      const shoulderOffset = best.seg.w * 0.5 + 1.25;
+      poleX = best.px + nx * shoulderOffset;
+      poleZ = best.pz + nz * shoulderOffset;
+      // Local +X points out over the road carriageway (-nx, -nz); local +Z faces oncoming lane!
+      yaw = Math.atan2(-tz * sideSign, -tx * sideSign);
+      // Orthogonal road angles naturally get opposite intersection phases!
+      phaseGroup = Math.abs(tx) > Math.abs(tz) ? 0 : 1;
+    }
+
+    const poleY = sampler.getLandElevation(poleX, poleZ);
+    // Cluster nearby signals at the same intersection onto synchronized cross-phases
+    const clusterPhase = (Math.round(poleX / 90) * 7 + Math.round(poleZ / 90) * 13) & 3;
+    placements.push({
+      x: poleX,
+      y: poleY,
+      z: poleZ,
+      yaw,
+      timeOffset: phaseGroup * 8.0 + clusterPhase * 1.1,
+    });
+  }
+
+  const count = placements.length;
+  if (count === 0) return null;
+
+  const group = new THREE.Group();
+  group.name = 'TrafficSignals';
+
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x383f47, roughness: 0.55, metalness: 0.5 });
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x1b1f24, roughness: 0.7 });
+
+  // 1. Vertical pole (5.6m tall, at local x=0, z=0) + horizontal cantilever mast arm (reaching +2.3m along +X)
+  const poleGeom = new THREE.CylinderGeometry(0.085, 0.115, 5.6, 7);
+  poleGeom.translate(0, 2.8, 0);
+  const poleMesh = new THREE.InstancedMesh(poleGeom, metalMat, count);
+
+  const armGeom = new THREE.BoxGeometry(2.45, 0.11, 0.11);
+  armGeom.translate(1.18, 5.42, 0);
+  const armMesh = new THREE.InstancedMesh(armGeom, metalMat, count);
+
+  // 2. Overhead 3-aspect signal housing box (at x=2.05, y=5.12) + lower roadside repeater housing (at x=0.14, y=3.35)
+  const headBoxGeom = new THREE.BoxGeometry(0.46, 1.18, 0.28);
+  headBoxGeom.translate(2.05, 5.12, 0);
+  const headBoxMesh = new THREE.InstancedMesh(headBoxGeom, housingMat, count);
+
+  const lowBoxGeom = new THREE.BoxGeometry(0.32, 0.84, 0.22);
+  lowBoxGeom.translate(0.14, 3.35, 0);
+  const lowBoxMesh = new THREE.InstancedMesh(lowBoxGeom, housingMat, count);
+
+  // 3. Glowing Red / Yellow / Green double-sided signal lamps (visible from both directions along the street!)
+  const makeAspectMesh = (hexColor, yHigh) => {
+    // Slightly thicker than housing Z (0.35 > 0.28) so glowing lenses shine cleanly on both front & back faces
+    const lampGeom = new THREE.BoxGeometry(0.28, 0.28, 0.36);
+    lampGeom.translate(2.05, yHigh, 0);
+    const mat = new THREE.MeshBasicMaterial({ color: hexColor });
+    return new THREE.InstancedMesh(lampGeom, mat, count);
+  };
+
+  const redMesh = makeAspectMesh(0xff2a1f, 5.48);
+  const yellowMesh = makeAspectMesh(0xffbe14, 5.12);
+  const greenMesh = makeAspectMesh(0x16f058, 4.76);
+
+  const dummy = new THREE.Object3D();
+  const offDummy = new THREE.Object3D();
+  for (let i = 0; i < count; i++) {
+    const p = placements[i];
+    dummy.position.set(p.x, p.y, p.z);
+    dummy.rotation.set(0, p.yaw, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    poleMesh.setMatrixAt(i, dummy.matrix);
+    armMesh.setMatrixAt(i, dummy.matrix);
+    headBoxMesh.setMatrixAt(i, dummy.matrix);
+    lowBoxMesh.setMatrixAt(i, dummy.matrix);
+  }
+  poleMesh.instanceMatrix.needsUpdate = true;
+  armMesh.instanceMatrix.needsUpdate = true;
+  headBoxMesh.instanceMatrix.needsUpdate = true;
+  lowBoxMesh.instanceMatrix.needsUpdate = true;
+
+  group.add(poleMesh, armMesh, headBoxMesh, lowBoxMesh, redMesh, yellowMesh, greenMesh);
+
+  let nightBoost = 1.0;
+
+  return {
+    group,
+    setTimeOfDay(tod) {
+      nightBoost = tod === 'night' ? 1.28 : tod === 'sunset' ? 1.15 : 1.0;
+    },
+    update(elapsed) {
+      const cycle = 16.0;
+      for (let i = 0; i < count; i++) {
+        const p = placements[i];
+        const t = (elapsed + p.timeOffset) % cycle;
+
+        // Authentic Russian traffic signal cycle:
+        // 0..6.8s: Green | 6.8..8.8s: Blinking Green | 8.8..10.3s: Yellow | 10.3..14.9s: Red | 14.9..16.0s: Red+Yellow
+        let rOn = false;
+        let yOn = false;
+        let gOn = false;
+
+        if (t < 6.8) {
+          gOn = true;
+        } else if (t < 8.8) {
+          gOn = Math.floor((t - 6.8) * 4.0) % 2 === 0;
+        } else if (t < 10.3) {
+          yOn = true;
+        } else if (t < 14.9) {
+          rOn = true;
+        } else {
+          rOn = true;
+          yOn = true;
+        }
+
+        const setLamp = (mesh, isOn) => {
+          if (isOn) {
+            dummy.position.set(p.x, p.y, p.z);
+            dummy.rotation.set(0, p.yaw, 0);
+            dummy.scale.set(nightBoost, nightBoost, nightBoost);
+            dummy.updateMatrix();
+            mesh.setMatrixAt(i, dummy.matrix);
+          } else {
+            offDummy.position.set(p.x, p.y - 10, p.z);
+            offDummy.scale.set(0.0001, 0.0001, 0.0001);
+            offDummy.updateMatrix();
+            mesh.setMatrixAt(i, offDummy.matrix);
+          }
+        };
+
+        setLamp(redMesh, rOn);
+        setLamp(yellowMesh, yOn);
+        setLamp(greenMesh, gOn);
+      }
+      redMesh.instanceMatrix.needsUpdate = true;
+      yellowMesh.instanceMatrix.needsUpdate = true;
+      greenMesh.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+/**
+ * Create the complete Living City system (Traffic + Traffic Signals + Lastochka train + Sailboats + Seagulls).
  */
 export function buildLivingCity(scene, data, sampler) {
   const group = new THREE.Group();
@@ -512,6 +706,9 @@ export function buildLivingCity(scene, data, sampler) {
 
   const traffic = buildRoadTraffic(data.roads, sampler);
   if (traffic) group.add(traffic.group);
+
+  const signals = buildTrafficSignals(data.traffic_signals, data.roads, sampler);
+  if (signals) group.add(signals.group);
 
   const train = buildLastochkaTrain(data.railways, sampler);
   if (train) group.add(train.group);
@@ -528,10 +725,12 @@ export function buildLivingCity(scene, data, sampler) {
     },
     setTimeOfDay(tod) {
       if (traffic) traffic.setTimeOfDay(tod);
+      if (signals) signals.setTimeOfDay(tod);
       if (train) train.setTimeOfDay(tod);
     },
     update(dt, elapsed) {
       if (traffic) traffic.update(dt);
+      if (signals) signals.update(elapsed);
       if (train) train.update(dt);
       if (bayLife) bayLife.update(elapsed);
     },

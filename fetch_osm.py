@@ -161,9 +161,10 @@ def compute_building_height(tags: dict, area_m2: float) -> float:
     btype = tags.get("building", "yes")
     if btype in ("church", "cathedral", "chapel"):
         return 22.0
-    if btype in SMALL_BUILDING_TYPES or area_m2 < 220.0:
-        return 9.0
-    return 15.0
+    if "блок лаэс" in tags.get("name", "").lower():
+        return 38.0
+    # Default buildings with unknown floor count to 1 story (~3.2 m) instead of 3 or 5 stories
+    return 3.2
 
 
 def compute_road_meta(tags: dict, hw: str) -> tuple[float, int]:
@@ -488,6 +489,8 @@ def build_overpass_query() -> str:
   node["man_made"~"^(cooling_tower|chimney|tower)$"]({b});
 
   way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|service|footway|cycleway|path|pedestrian)$"]({b});
+  node["highway"="traffic_signals"]({b});
+  node["crossing"="traffic_signals"]({b});
 
   way["railway"~"^(rail|platform)$"]({b});
   node["railway"~"^(station|halt)$"]({b});
@@ -844,6 +847,7 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
     parkings: list[dict] = []
     power_lines: list[list[list[float]]] = []
     power_towers: list[list[float]] = []
+    traffic_signals: list[list[float]] = []
     towers: list[dict] = []  # cooling towers, chimneys, towers
     water: list[dict] = []
     forests: list[dict] = []
@@ -949,6 +953,11 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
 
         if tags.get("power") == "tower":
             power_towers.append([round(x, 1), round(z, 1)])
+
+        if tags.get("highway") == "traffic_signals" or tags.get("crossing") == "traffic_signals":
+            pt = [round(x, 1), round(z, 1)]
+            if not any(math.hypot(pt[0] - s[0], pt[1] - s[1]) < 7.0 for s in traffic_signals):
+                traffic_signals.append(pt)
 
         mm = tags.get("man_made")
         if mm in ("cooling_tower", "chimney"):
@@ -1244,6 +1253,7 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
         "parkings": parkings,
         "power_lines": power_lines,
         "power_towers": power_towers,
+        "traffic_signals": traffic_signals,
         "water": water,
         "forests": forests,
         "beaches": beaches,
