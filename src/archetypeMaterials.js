@@ -465,20 +465,26 @@ export function classifyBuildingArchetype(b, index) {
   if (type === 'house' || type === 'detached' || type === 'cabin' || type === 'bungalow') {
     return 'cottage';
   }
+  const stLow = (b.street || '').toLowerCase();
+  if (stLow.includes('советская') && h <= 8.5) {
+    return 'cottage';
+  }
   if (type === 'yes' && h <= 8.5) {
-    // Distinguish small 1-story private houses/cottages from wide 1-story warehouses/shops
-    const pts = b.points || [];
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (let i = 0; i < pts.length; i++) {
-      const px = pts[i][0], pz = pts[i][1];
-      if (px < minX) minX = px;
-      if (px > maxX) maxX = px;
-      if (pz < minZ) minZ = pz;
-      if (pz > maxZ) maxZ = pz;
-    }
-    const maxSpan = Math.max(maxX - minX, maxZ - minZ);
-    if (maxSpan > 22) {
-      return b.name ? 'retail' : 'industrial';
+    // Only treat wide 1-story (h <= 4.2m) untagged buildings as warehouses/retail; 2-story (6m) stay residential cottages
+    if (h <= 4.2) {
+      const pts = b.points || [];
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let i = 0; i < pts.length; i++) {
+        const px = pts[i][0], pz = pts[i][1];
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (pz < minZ) minZ = pz;
+        if (pz > maxZ) maxZ = pz;
+      }
+      const maxSpan = Math.max(maxX - minX, maxZ - minZ);
+      if (maxSpan > 22) {
+        return b.name ? 'retail' : 'industrial';
+      }
     }
     return 'cottage';
   }

@@ -1194,6 +1194,32 @@ def process_osm_data(raw: dict) -> tuple[dict, tuple[float, float, float, float]
                     b["landmark"] = "andersengrad"
                     break
 
+    # Fix Zarechye high-rises on Pionerskaya St (2, 4, 8, 10 -> 24 floors / 72m)
+    # and historic 2-story houses on Sovetskaya St (2 floors / 6.2m)
+    for b in buildings:
+        st_low = b.get("street", "").lower()
+        hn_low = b.get("housenumber", "").lower()
+        cx, cz = polygon_centroid(b["points"])
+        if ("пионерская" in st_low and hn_low in ("2", "4", "8", "10")) or (
+            b.get("type") == "residential" and 700.0 <= cx <= 930.0 and 240.0 <= cz <= 430.0
+        ):
+            b["height"] = 72.0
+            b["type"] = "apartments"
+            if not b.get("street"):
+                b["street"] = "Пионерская улица"
+                b["housenumber"] = "8" if cx < 795.0 else "10"
+        elif "пионерская" in st_low and hn_low == "6":
+            b["height"] = 15.0
+            b["type"] = "public"
+            b["name"] = "Городской суд и прокуратура"
+        elif "советская" in st_low:
+            if b["height"] < 5.5:
+                b["height"] = 6.2
+            if not b.get("roof_shape"):
+                b["roof_shape"] = "hipped"
+
+    add_label("ЖК «Заречье»", 815.0, 365.0, "landmark", priority=2)
+
     # Highlight Geroev 29 & 74 and add labels for them
     for b in buildings:
         st = b.get("street", "").lower()
